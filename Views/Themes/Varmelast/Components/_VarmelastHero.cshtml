@@ -1,0 +1,28 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Renders one varmelastHeroComponent node - the properties matched on the content type's own
+    // "Hero" tab (SiteStructureBootstrapper.EnsureHeroComponentTypeAsync). Design/markup comes
+    // later (doc section 1); what matters now is that each property is read defensively, so a
+    // component with blanks renders an empty section instead of throwing.
+    string? heading = Model.Value<string>("heading");
+    string? bodyText = Model.Value<string>("bodyText");
+    MediaWithCrops? backgroundImage = Model.Value<MediaWithCrops>("backgroundImage");
+}
+<section class="varmelast-hero">
+    @if (backgroundImage is not null)
+    {
+        <img src="@backgroundImage.GetCropUrl(width: 1600, quality: 80)" alt="" class="varmelast-hero__background"/>
+    }
+    <div class="varmelast-hero__content">
+        @if (!string.IsNullOrWhiteSpace(heading))
+        {
+            <h1>@heading</h1>
+        }
+        @if (!string.IsNullOrWhiteSpace(bodyText))
+        {
+            <p>@bodyText</p>
+        }
+    </div>
+</section>

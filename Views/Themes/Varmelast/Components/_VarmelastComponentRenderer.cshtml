@@ -1,0 +1,19 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IEnumerable<IPublishedContent>>
+@{
+    // The one alias -> partial map for this theme, shared by all of its page templates.
+    // Every component pickable from a page's Components tab belongs here, not just the ones some
+    // page happens to use today: a component missing from this map still exists and still picks,
+    // it just silently renders nothing (doc section 9, step 6).
+    var partialMap = new Dictionary<string, string>
+    {
+        { "varmelastHeroComponent", "Components/_VarmelastHero" },
+    };
+}
+@foreach (IPublishedContent component in Model)
+{
+    if (partialMap.TryGetValue(component.ContentType.Alias, out string? partialName))
+    {
+        @await Html.PartialAsync(partialName, component)
+    }
+}

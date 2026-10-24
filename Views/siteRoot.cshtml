@@ -1,0 +1,13 @@
+﻿@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    // homePage.Url() itself always evaluates to "/" (Umbraco treats the site's single top-level
+    // content node specially for its own outbound URL, even though its UrlSegment/Level/Path are
+    // all otherwise normal) - build the target from UrlSegment directly instead, or this would
+    // redirect "/" back to "/" forever.
+    var homePage = Model.FirstChild(c => c.ContentType.Alias == "homePage");
+    if (homePage is not null && !string.IsNullOrEmpty(homePage.UrlSegment))
+    {
+        Context.Response.Redirect("/" + homePage.UrlSegment, permanent: false);
+        return;
+    }
+}

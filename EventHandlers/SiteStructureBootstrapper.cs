@@ -1,0 +1,692 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
+using Umbraco.Cms.Core;
+using Umbraco.Cms.Core.Events;
+using Umbraco.Cms.Core.Models;
+using Umbraco.Cms.Core.Models.ContentPublishing;
+using Umbraco.Cms.Core.Notifications;
+using Umbraco.Cms.Core.PropertyEditors;
+using Umbraco.Cms.Core.Serialization;
+using Umbraco.Cms.Core.Services;
+using Umbraco.Cms.Core.Services.OperationStatus;
+using Umbraco.Cms.Core.Strings;
+using Varmelast.Umbraco.Routing;
+
+namespace Varmelast.Umbraco.EventHandlers;
+
+// The one structural bootstrapper for this project. Creates the whole scaffold from scratch on a
+// fresh install, and re-heals it on every later boot:
+//
+//   siteRoot type + node
+//   └── homePage node (generic page, allowed as a child of itself) + Components folder
+//   └── Global Components folder (site-wide components)
+//        └── <shared component nodes>
+//
+// Plus, code-side only: the pageComponentsFolder/globalComponentsFolder content types, the
+// Page/Global Components Picker data types, the varmelastHeroComponent component type, and the
+// homePageVarmelast template wired to Views/Themes/Varmelast/homePageVarmelast.cshtml.
+//
+// Deliberately smaller than the reference repo's ShopContentTypeBootstrapper: that one owns a
+// whole ecommerce module, its own canonical content-type keys and its per-theme template matrix.
+// This one only owns the scaffolding standard in docs/umbraco-scaffolding.md sections 2-11.
+// Every step is an idempotent Ensure* - a re-run on an already-seeded install is a no-op, never a
+// duplicate-alias failure (doc section 7).
+public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplicationStartedNotification>
+{
+    // The theme this project ships. Theme selection IS folder presence (ThemeFolders.ThemeExists),
+    // so exactly one theme means the theme templates can also be stamped unambiguously.
+    private const string ThemeFolder = "Varmelast";
+
+    private const string SiteRootAlias = "siteRoot";
+    private const string HomePageAlias = "homePage";
+    private const string HomeTemplateAlias = "homePageVarmelast";
+    private const string SiteRootTemplateAlias = "siteRoot";
+    private const string PageComponentsFolderAlias = "pageComponentsFolder";
+    private const string GlobalComponentsFolderAlias = "globalComponentsFolder";
+
+    // Every component type this bootstrapper knows about. All of them are creatable in both
+    // component folders and pickable through both component pickers - the two gates are separate
+    // (doc section 9, steps 3-4).
+    private static readonly string[] ComponentAliases = { "varmelastHeroComponent" };
+
+    private readonly IContentTypeService _contentTypeService;
+    private readonly IDataTypeService _dataTypeService;
+    private readonly IContentService _contentService;
+    private readonly IContentPublishingService _contentPublishingService;
+    private readonly ITemplateService _templateService;
+    private readonly IShortStringHelper _shortStringHelper;
+    private readonly PropertyEditorCollection _propertyEditors;
+    private readonly IConfigurationEditorJsonSerializer _configurationEditorJsonSerializer;
+    private readonly IWebHostEnvironment _environment;
+    private readonly ILogger<SiteStructureBootstrapper> _logger;
+
+    public SiteStructureBootstrapper(
+        IContentTypeService contentTypeService,
+        IDataTypeService dataTypeService,
+        IContentService contentService,
+        IContentPublishingService contentPublishingService,
+        ITemplateService templateService,
+        IShortStringHelper shortStringHelper,
+        PropertyEditorCollection propertyEditors,
+        IConfigurationEditorJsonSerializer configurationEditorJsonSerializer,
+        IWebHostEnvironment environment,
+        ILogger<SiteStructureBootstrapper> logger)
+    {
+        _contentTypeService = contentTypeService;
+        _dataTypeService = dataTypeService;
+        _contentService = contentService;
+        _contentPublishingService = contentPublishingService;
+        _templateService = templateService;
+        _shortStringHelper = shortStringHelper;
+        _propertyEditors = propertyEditors;
+        _configurationEditorJsonSerializer = configurationEditorJsonSerializer;
+        _environment = environment;
+        _logger = logger;
+    }
+
+    public async Task HandleAsync(UmbracoApplicationStartedNotification notification, CancellationToken cancellationToken)
+    {
+        Guid userKey = Constants.Security.SuperUserKey;
+
+        // FIRST, before any content type: the two Components pickers must exist, or each page
+        // type's creation path finds no picker and silently builds itself without a Components tab
+        // (doc section 10).
+        await EnsureComponentPickerDataTypesAsync(userKey);
+
+        IContentType? siteRootType = await EnsureSiteRootTypeAsync(userKey);
+
+        // The two component folder types, before any component type is allowed into them.
+        await EnsureComponentsFolderTypeAsync(
+            PageComponentsFolderAlias, "Components", "Components belonging to a single page.", userKey);
+        await EnsureComponentsFolderTypeAsync(
+            GlobalComponentsFolderAlias, "Global Components", "Components shared across every page of this site.", userKey);
+
+        int? homeTemplateId = await EnsureHomePageTypeAsync(siteRootType, userKey);
+
+        IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
+
+        // Only after every component type exists: make each one creatable in both folders and
+        // pickable in both pickers.
+        foreach (string componentAlias in ComponentAliases)
+        {
+            IContentType? componentType = _contentTypeService.Get(componentAlias);
+            if (componentType is null)
+            {
+                continue;
+            }
+
+            await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, componentAlias, PageComponentsFolderAlias, userKey);
+            await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, componentAlias, GlobalComponentsFolderAlias, userKey);
+            await EnsureComponentPickableAsync(componentType, userKey);
+        }
+
+        // Content nodes last - they reference the types/templates created above.
+        await EnsureSiteContentNodesAsync(homeTemplateId, userKey);
+
+        _logger.LogInformation(
+            "SiteStructure: homePage, {HomeTemplate} template, both component folders and {Components} component type(s) ensured.",
+            HomeTemplateAlias,
+            ComponentAliases.Length);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Content types
+    // ---------------------------------------------------------------------------------------------
+
+    // The physical content root. AllowedAsRoot is healed, not only set-on-create: a root type that
+    // cannot be placed at the root of the tree is useless.
+    private async Task<IContentType?> EnsureSiteRootTypeAsync(Guid userKey)
+    {
+        IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+        if (siteRootType is null)
+        {
+            siteRootType = new ContentType(_shortStringHelper, Constants.System.Root)
+            {
+                Alias = SiteRootAlias,
+                Name = "Site Root",
+                Icon = "icon-home",
+                Description = "Top-level node for a single site.",
+                AllowedAsRoot = true,
+            };
+
+            Attempt<ContentTypeOperationStatus> createAttempt = await _contentTypeService.CreateAsync(siteRootType, userKey);
+            if (!createAttempt.Success)
+            {
+                _logger.LogWarning("Failed to create the siteRoot content type: {Status}", createAttempt.Result);
+                return null;
+            }
+
+            _logger.LogInformation("Created the siteRoot content type.");
+            siteRootType = _contentTypeService.Get(SiteRootAlias) ?? siteRootType;
+        }
+
+        if (!siteRootType.AllowedAsRoot)
+        {
+            siteRootType.AllowedAsRoot = true;
+            Attempt<ContentTypeOperationStatus> rootAttempt = await _contentTypeService.UpdateAsync(siteRootType, userKey);
+            if (!rootAttempt.Success)
+            {
+                _logger.LogWarning("Failed to mark siteRoot as allowed at root: {Status}", rootAttempt.Result);
+            }
+        }
+
+        // Views/siteRoot.cshtml is theme-agnostic (the 302 to the real home page), so this template
+        // is registered unconditionally - unlike the per-theme ones, there is no ThemeExists to
+        // gate on.
+        await ContentTypeEnsure.EnsureTemplateAsync(
+            _contentTypeService, _templateService, _logger, siteRootType,
+            "Site Root", SiteRootTemplateAlias, userKey);
+
+        return siteRootType;
+    }
+
+    // The two container types components live in. Distinct from a component being pickable - this
+    // gate is only about where a component node may be created (doc section 9, step 3).
+    private async Task EnsureComponentsFolderTypeAsync(string alias, string name, string description, Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(alias);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        var folderType = new ContentType(_shortStringHelper, Constants.System.Root)
+        {
+            Alias = alias,
+            Name = name,
+            Icon = "icon-folder",
+            Description = description,
+        };
+
+        Attempt<ContentTypeOperationStatus> createAttempt = await _contentTypeService.CreateAsync(folderType, userKey);
+        if (!createAttempt.Success)
+        {
+            _logger.LogWarning("Failed to create the {Alias} content type: {Status}", alias, createAttempt.Result);
+        }
+    }
+
+    // The single generic page type: the site's home page, and any page nested under it (allowed as
+    // a child of itself, which is what makes nested pages work without a second page type).
+    private async Task<int?> EnsureHomePageTypeAsync(IContentType? siteRootType, Guid userKey)
+    {
+        IContentType? homePageType = _contentTypeService.Get(HomePageAlias);
+        bool created = false;
+        if (homePageType is null)
+        {
+            var contentType = new ContentType(_shortStringHelper, Constants.System.Root)
+            {
+                Alias = HomePageAlias,
+                Name = "Page",
+                Icon = "icon-home",
+                Description = "A page in this site - the site's own home page, or any page nested under it.",
+            };
+
+            Attempt<ContentTypeOperationStatus> createAttempt = await _contentTypeService.CreateAsync(contentType, userKey);
+            if (!createAttempt.Success)
+            {
+                _logger.LogWarning("Failed to create the homePage content type: {Status}", createAttempt.Result);
+                return null;
+            }
+
+            created = true;
+            homePageType = _contentTypeService.Get(HomePageAlias);
+            if (homePageType is null)
+            {
+                return null;
+            }
+        }
+
+        // The theme's page template - only registered when the theme's folder actually ships, so a
+        // deployment that does not carry Views/Themes/Varmelast/ does not advertise a template with
+        // no view behind it.
+        int? homeTemplateId = _environment.ThemeExists(ThemeFolder)
+            ? await ContentTypeEnsure.EnsureTemplateAsync(
+                _contentTypeService, _templateService, _logger, homePageType,
+                $"Content Page ({ThemeFolder})", HomeTemplateAlias, userKey, healTemplateName: true)
+            : null;
+
+        // Components tab on the generic page type: page-local picks + site-wide picks. Self-healing
+        // - a hand-made tab holding only half of these two properties is completed, not replaced.
+        await EnsureComponentsTabAsync(homePageType, userKey);
+
+        // siteRoot -> homePage. Done here rather than in EnsureSiteRootTypeAsync so the ordering
+        // never depends on which handler happens to run first.
+        if (siteRootType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(_contentTypeService, _logger, siteRootType, HomePageAlias, userKey);
+        }
+
+        // homePage -> homePage: nested pages.
+        await ContentTypeEnsure.EnsureChildTypeAllowedAsync(_contentTypeService, _logger, homePageType, HomePageAlias, userKey);
+
+        // homePage -> Components (the page-local folder PageComponentsFolderCreator makes).
+        await ContentTypeEnsure.EnsureChildTypeAllowedAsync(_contentTypeService, _logger, homePageType, PageComponentsFolderAlias, userKey);
+
+        // siteRoot -> Global Components: site-wide components sit as a sibling of homePage, not
+        // inside it (doc section 2).
+        if (siteRootType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(_contentTypeService, _logger, siteRootType, GlobalComponentsFolderAlias, userKey);
+        }
+
+        // With exactly one theme shipped, its template is also what a new Page should default to -
+        // otherwise the default stays the bare "Page" stub Umbraco auto-creates (no view, blank
+        // output). Only ever replaces that stub (or nothing): an editor's own default is kept.
+        if (homeTemplateId.HasValue && ThemeExists(ThemeFolder))
+        {
+            IContentType freshHome = _contentTypeService.Get(HomePageAlias) ?? homePageType;
+            bool defaultIsStub = freshHome.DefaultTemplate is null
+                || freshHome.DefaultTemplate.Alias.Equals(HomePageAlias, StringComparison.OrdinalIgnoreCase);
+
+            if (defaultIsStub)
+            {
+                ITemplate? homeTemplate = freshHome.AllowedTemplates?.FirstOrDefault(t => t.Id == homeTemplateId.Value);
+                if (homeTemplate is not null)
+                {
+                    freshHome.SetDefaultTemplate(homeTemplate);
+                    Attempt<ContentTypeOperationStatus> defaultAttempt = await _contentTypeService.UpdateAsync(freshHome, userKey);
+                    if (!defaultAttempt.Success)
+                    {
+                        _logger.LogWarning("Failed to set {Template} as homePage's default template: {Status}", HomeTemplateAlias, defaultAttempt.Result);
+                    }
+                    else
+                    {
+                        homePageType.SetDefaultTemplate(homeTemplate);
+                    }
+                }
+            }
+        }
+
+        if (created)
+        {
+            _logger.LogInformation("Created the homePage content type.");
+        }
+
+        return homeTemplateId;
+    }
+
+    // The Components tab (Page Components + Global Components). Keyed off the two property aliases
+    // rather than "is there a group called components": a tab made by hand holding only one of them
+    // is completed, while a group-alias check would return early and leave the other property
+    // permanently unrenderable (doc section 10).
+    private async Task EnsureComponentsTabAsync(IContentType contentType, Guid userKey)
+    {
+        bool hasPageComponents = contentType.PropertyTypes.Any(p => p.Alias == "components");
+        bool hasGlobalComponents = contentType.PropertyTypes.Any(p => p.Alias == "globalComponents");
+        if (hasPageComponents && hasGlobalComponents)
+        {
+            return;
+        }
+
+        IDataType? pageComponentsPicker = await _dataTypeService.GetAsync("Page Components Picker");
+        IDataType? globalComponentsPicker = await _dataTypeService.GetAsync("Global Components Picker");
+        if (pageComponentsPicker is null && globalComponentsPicker is null)
+        {
+            _logger.LogWarning(
+                "Could not resolve the Page/Global Components Picker data types - skipping the Components tab on {ContentTypeAlias}.",
+                contentType.Alias);
+            return;
+        }
+
+        PropertyGroup? componentsGroup =
+            contentType.PropertyGroups.FirstOrDefault(g => g.PropertyTypes!.Any(p => p.Alias is "components" or "globalComponents"))
+            ?? contentType.PropertyGroups.FirstOrDefault(g => g.Alias == "components");
+
+        // Assigning a whole new collection through the setter, rather than adding to the existing
+        // one in place - the in-place Add silently fails to persist on a type that started with no
+        // groups at all.
+        List<PropertyGroup> groups = contentType.PropertyGroups.ToList();
+        if (componentsGroup is null)
+        {
+            componentsGroup = new PropertyGroup(isPublishing: false)
+            {
+                Name = "Components",
+                Alias = "components",
+                Type = PropertyGroupType.Tab,
+            };
+            groups.Add(componentsGroup);
+            contentType.PropertyGroups = new PropertyGroupCollection(groups);
+        }
+
+        if (!hasPageComponents && pageComponentsPicker is not null)
+        {
+            componentsGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, pageComponentsPicker, "components") { Name = "Page Components" });
+        }
+
+        if (!hasGlobalComponents && globalComponentsPicker is not null)
+        {
+            componentsGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, globalComponentsPicker, "globalComponents") { Name = "Global Components" });
+        }
+
+        Attempt<ContentTypeOperationStatus> updateAttempt = await _contentTypeService.UpdateAsync(contentType, userKey);
+        if (!updateAttempt.Success)
+        {
+            _logger.LogWarning("Failed to add the Components tab to {ContentTypeAlias}: {Status}", contentType.Alias, updateAttempt.Result);
+        }
+    }
+
+    // The reference component: a hero section with a heading, a body text and an optional
+    // background image. Deliberately small - doc section 9's own rule is "only create properties
+    // an editor actually needs". Add the alias to ComponentAliases when a second one arrives.
+    private async Task<IContentType?> EnsureHeroComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastHeroComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+
+        if (textstring is null || textarea is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Textarea data types - skipping varmelastHeroComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Hero", Alias = "hero" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textarea, "bodyText") { Name = "Body Text" });
+        if (mediaPicker is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, mediaPicker, "backgroundImage") { Name = "Background Image" });
+        }
+
+        var componentType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastHeroComponent",
+            Name = "Hero (Varmelast)",
+            Icon = "icon-picture",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, componentType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastHeroComponent content type.");
+        }
+
+        return created;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Data types
+    // ---------------------------------------------------------------------------------------------
+
+    // The two Components pickers. Umbraco 18 registers the MultiNodeTreePicker editor's UI under
+    // "Umb.PropertyEditorUi.ContentPicker" (renamed from v17's "Umb.PropertyEditorUi.MultiNodeTreePicker"),
+    // so the alias is hardcoded rather than copied off whatever MNTP data type happens to exist -
+    // a v17-lineage install still carries the old alias on its built-in type and would propagate
+    // it, rendering "the configured property editor UI could not be found". An existing picker is
+    // healed rather than duplicated, and only its UI alias - the Filter allow-list is
+    // EnsureComponentPickableAsync's to own, start nodes are an editor's choice.
+    private async Task EnsureComponentPickerDataTypesAsync(Guid userKey)
+    {
+        const string mntpEditorUiAlias = "Umb.PropertyEditorUi.ContentPicker";
+
+        foreach (string name in new[] { "Page Components Picker", "Global Components Picker" })
+        {
+            if (await _dataTypeService.GetAsync(name) is { } existingPicker)
+            {
+                if (existingPicker.EditorUiAlias == mntpEditorUiAlias)
+                {
+                    continue;
+                }
+
+                _logger.LogInformation(
+                    "Healing {Name}'s editor UI alias from {OldAlias} to {NewAlias}.",
+                    name, existingPicker.EditorUiAlias, mntpEditorUiAlias);
+
+                existingPicker.EditorUiAlias = mntpEditorUiAlias;
+                Attempt<IDataType, DataTypeOperationStatus> healAttempt = await _dataTypeService.UpdateAsync(existingPicker, userKey);
+                if (!healAttempt.Success)
+                {
+                    _logger.LogWarning("Failed to heal the {Name} data type's editor UI alias: {Status}", name, healAttempt.Status);
+                }
+
+                continue;
+            }
+
+            if (!_propertyEditors.TryGet("Umbraco.MultiNodeTreePicker", out IDataEditor? editor) || editor is null)
+            {
+                _logger.LogWarning("Could not resolve the Umbraco.MultiNodeTreePicker property editor - skipping the {Name} data type.", name);
+                return;
+            }
+
+            var configuration = new MultiNodePickerConfiguration { Filter = string.Empty };
+            IConfigurationEditor configurationEditor = editor.GetConfigurationEditor();
+
+            var dataType = new DataType(editor, _configurationEditorJsonSerializer, -1)
+            {
+                Name = name,
+                EditorUiAlias = mntpEditorUiAlias,
+                ConfigurationData = configurationEditor.FromConfigurationObject(configuration, _configurationEditorJsonSerializer),
+            };
+
+            Attempt<IDataType, DataTypeOperationStatus> createAttempt = await _dataTypeService.CreateAsync(dataType, userKey);
+            if (!createAttempt.Success)
+            {
+                _logger.LogWarning("Failed to create the {Name} data type: {Status}", name, createAttempt.Status);
+                continue;
+            }
+
+            _logger.LogInformation("Created the {Name} data type.", name);
+        }
+    }
+
+    // Being allowed under a Components folder only makes a component CREATABLE. Making it PICKABLE
+    // is a second, separate gate: each picker data type carries its own content-type allow-list in
+    // its Filter configuration, which the content type's allowed children never touch. Without this
+    // call a component shows up as creatable-but-never-selectable.
+    private async Task EnsureComponentPickableAsync(IContentType componentType, Guid userKey)
+    {
+        foreach (string pickerName in new[] { "Page Components Picker", "Global Components Picker" })
+        {
+            IDataType? picker = await _dataTypeService.GetAsync(pickerName);
+            if (picker?.ConfigurationObject is not MultiNodePickerConfiguration config)
+            {
+                _logger.LogWarning(
+                    "Could not resolve {PickerName} configuration - skipping the component picker filter update for {Alias}.",
+                    pickerName, componentType.Alias);
+                continue;
+            }
+
+            List<string> filterIds = (config.Filter ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(id => id.Trim())
+                .ToList();
+
+            string componentKey = componentType.Key.ToString();
+            if (filterIds.Any(id => id.Equals(componentKey, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            filterIds.Add(componentKey);
+            config.Filter = string.Join(",", filterIds);
+
+            // ConfigurationObject is get-only on IDataType - configuration is persisted through
+            // ConfigurationData (the raw dictionary form).
+            IConfigurationEditor configurationEditor = picker.Editor!.GetConfigurationEditor();
+            picker.ConfigurationData = configurationEditor.FromConfigurationObject(config, _configurationEditorJsonSerializer);
+
+            Attempt<IDataType, DataTypeOperationStatus> updateAttempt = await _dataTypeService.UpdateAsync(picker, userKey);
+            if (!updateAttempt.Success)
+            {
+                _logger.LogWarning("Failed to add {Alias} to {PickerName}'s filter: {Status}", componentType.Alias, pickerName, updateAttempt.Status);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Allowed children
+    // ---------------------------------------------------------------------------------------------
+
+    // Both directions of the allow, in one call: the PARENT (by alias) gains the child, and the
+    // CHILD side stays untouched. Kept as a thin wrapper so call sites read as the doc's standard
+    // does - "the parent of the component must allow the component".
+    private Task EnsureChildTypeAllowedAsync(
+        IContentTypeService contentTypeService,
+        ILogger logger,
+        IContentType? parentType,
+        string childAlias,
+        string parentAlias,
+        Guid userKey)
+    {
+        IContentType? parent = parentType ?? contentTypeService.Get(parentAlias);
+        if (parent is null)
+        {
+            return Task.CompletedTask;
+        }
+
+        return ContentTypeEnsure.EnsureChildTypeAllowedAsync(contentTypeService, logger, parent, childAlias, userKey);
+    }
+
+    private bool ThemeExists(string themeFolderName) => _environment.ThemeExists(themeFolderName);
+
+    // ---------------------------------------------------------------------------------------------
+    // Content nodes
+    // ---------------------------------------------------------------------------------------------
+
+    // One content tree per site, exactly the shape in doc section 2:
+    //
+    //   siteRoot
+    //   ├── homePage (Home)
+    //   │   └── Components
+    //   └── Global Components
+    //
+    // Nodes are created by code, not by hand in the backoffice, so a fresh clone reproduces the
+    // same tree (doc section 7). Everything is matched by content-type alias, so an editor's own
+    // differently-named instance is reused rather than duplicated.
+    private async Task EnsureSiteContentNodesAsync(int? homeTemplateId, Guid userKey)
+    {
+        IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+        IContentType? homePageType = _contentTypeService.Get(HomePageAlias);
+        if (siteRootType is null || homePageType is null)
+        {
+            _logger.LogWarning("siteRoot/homePage content type not found - skipping site content node seeding.");
+            return;
+        }
+
+        int? siteRootTemplateId = (await _templateService.GetAsync(SiteRootTemplateAlias))?.Id;
+
+        // A genuinely fresh install has no root at all - create the one siteRoot node, so the tree
+        // is buildable from nothing without an editor having to place it by hand.
+        IEnumerable<IContent> roots = _contentService.GetRootContent();
+        if (!roots.Any())
+        {
+            IContent root = _contentService.Create("Varmelast", Constants.System.Root, SiteRootAlias);
+            if (siteRootTemplateId.HasValue)
+            {
+                root.TemplateId = siteRootTemplateId;
+            }
+
+            _contentService.Save(root);
+            await ContentTypeEnsure.PublishAsync(root, _contentPublishingService, _logger);
+            _logger.LogInformation("Created the siteRoot content node.");
+        }
+
+        foreach (IContent root in _contentService.GetRootContent())
+        {
+            // The root node itself redirects to the home page (Views/siteRoot.cshtml), except when
+            // the site's home page IS the root node - then there is nothing to redirect.
+            bool rootIsHomePage = root.ContentType.Alias.Equals(HomePageAlias, StringComparison.OrdinalIgnoreCase);
+            IContent? homePage = rootIsHomePage
+                ? root
+                : await EnsureNamedHomePageAsync(root, homeTemplateId);
+
+            if (homePage is null)
+            {
+                continue;
+            }
+
+            if (homeTemplateId.HasValue && homePage.TemplateId != homeTemplateId)
+            {
+                homePage.TemplateId = homeTemplateId;
+                _contentService.Save(homePage);
+                await ContentTypeEnsure.PublishAsync(homePage, _contentPublishingService, _logger);
+            }
+
+            await EnsureComponentsFolderForNodeAsync(homePage);
+
+            // The site-wide component folder: a SIBLING of homePage under siteRoot, not inside it.
+            await EnsureGlobalComponentsFolderAsync(root);
+        }
+    }
+
+    private async Task<IContent?> EnsureNamedHomePageAsync(IContent root, int? homeTemplateId)
+    {
+        List<IContent> siblings = GetChildren(root);
+
+        IContent? existing = siblings.FirstOrDefault(c =>
+            c.ContentType.Alias.Equals(HomePageAlias, StringComparison.OrdinalIgnoreCase));
+
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        // Named "Home" - the display name is editorial; the alias is what this code matches on.
+        return await ContentTypeEnsure.EnsureNamedChildAsync(
+            _contentService, _contentPublishingService, _logger,
+            siblings, root, HomePageAlias, "Home", homeTemplateId);
+    }
+
+    private async Task EnsureGlobalComponentsFolderAsync(IContent root)
+    {
+        List<IContent> siblings = GetChildren(root);
+
+        bool exists = siblings.Any(c =>
+            c.ContentType.Alias.Equals(GlobalComponentsFolderAlias, StringComparison.OrdinalIgnoreCase));
+
+        if (exists)
+        {
+            return;
+        }
+
+        await ContentTypeEnsure.EnsureNamedChildAsync(
+            _contentService, _contentPublishingService, _logger,
+            siblings, root, GlobalComponentsFolderAlias, "Global Components", templateId: null);
+    }
+
+    // Every EXISTING page-like node gets its local Components folder on boot, not just pages
+    // published from now on (those are PageComponentsFolderCreator's job). Without this pass a page
+    // that already existed when this code first shipped would sit folder-less until it happened to
+    // be re-published.
+    private async Task EnsureComponentsFolderForNodeAsync(IContent page)
+    {
+        List<IContent> children = GetChildren(page);
+
+        bool exists = children.Any(c =>
+            c.ContentType.Alias.Equals(PageComponentsFolderAlias, StringComparison.OrdinalIgnoreCase));
+
+        if (exists)
+        {
+            return;
+        }
+
+        await ContentTypeEnsure.EnsureNamedChildAsync(
+            _contentService, _contentPublishingService, _logger,
+            children, page, PageComponentsFolderAlias, "Components", templateId: null);
+    }
+
+    // Umbraco's content-tree paging API on IContent. loadTemplates: true, or TemplateId is never
+    // populated and the template stamping above is a silent no-op.
+    private List<IContent> GetChildren(IContent node) =>
+        _contentService
+            .GetPagedChildren(node.Id, 0, 100, out _, Array.Empty<string>(), null, null, true)
+            .ToList();
+}

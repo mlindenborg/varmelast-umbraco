@@ -1,0 +1,44 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    // One layout per theme. This is the Varmelast theme's chrome - header, main, footer.
+    // Visual design/CSS/markup is deliberately out of scope for now
+    // (docs/umbraco-scaffolding.md section 1): what matters structurally is that a themed page
+    // template renders through ITS OWN layout, and that both component collections reach it.
+
+    // The physical content root. AncestorOrSelf takes a level number - the removed v12 property
+    // syntax is not available in v18 (doc section 12).
+    IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
+
+    // The real home page is a homePage child of siteRoot; siteRoot itself only redirects to it.
+    IPublishedContent? homePage = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
+    string homeUrl = homePage?.Url() ?? "/";
+
+    string siteName = siteRoot?.Value<string>("siteName") ?? "Varmelast";
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>@siteName | @Model.Name</title>
+    @RenderSection("head", required: false)
+</head>
+<body>
+    <header>
+        <a href="@homeUrl">@siteName</a>
+    </header>
+
+    <main>
+        @RenderBody()
+    </main>
+
+    <footer>
+        <p>&copy; @DateTime.UtcNow.Year @siteName</p>
+    </footer>
+
+    @RenderSection("scripts", required: false)
+</body>
+</html>

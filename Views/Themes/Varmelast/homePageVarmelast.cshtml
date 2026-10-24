@@ -1,0 +1,24 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    // The one template homePage uses in this theme. homePage is the generic page type - the site's
+    // home page and every page nested under it - so this view renders whatever is picked on the
+    // page itself, in the order the editor picked it. No component is hardcoded here.
+
+    Layout = "~/Views/Themes/Varmelast/_VarmelastLayout.cshtml";
+
+    // Only components explicitly picked in this page's own Components tab render here - not
+    // everything sitting in its Components/Global Components folders (doc section 1).
+    // Model.Value<T> is missing-safe and returns null for an unpicked property.
+    IEnumerable<IPublishedContent> pageComponents =
+        Model.Value<IEnumerable<IPublishedContent>>("components") ?? Enumerable.Empty<IPublishedContent>();
+
+    IEnumerable<IPublishedContent> globalComponents =
+        Model.Value<IEnumerable<IPublishedContent>>("globalComponents") ?? Enumerable.Empty<IPublishedContent>();
+
+    List<IPublishedContent> components = pageComponents.Concat(globalComponents).ToList();
+}
+
+@* One alias -> partial map (Components/_VarmelastComponentRenderer), so a page template never
+   carries a per-page copy of the component list (doc section 4). *@
+@await Html.PartialAsync("Components/_VarmelastComponentRenderer", components)
