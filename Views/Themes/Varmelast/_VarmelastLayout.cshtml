@@ -8,7 +8,7 @@
     // (docs/umbraco-scaffolding.md section 1): what matters structurally is that a themed page
     // template renders through ITS OWN layout, and that both component collections reach it.
 
-    // The physical content root. AncestorOrSelf takes a level number - the removed v12 property
+    // The physical content root. AncestorOrSelf takes an alias - the removed v12 property
     // syntax is not available in v18 (doc section 12).
     IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
 
@@ -16,7 +16,26 @@
     IPublishedContent? homePage = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
     string homeUrl = homePage?.Url() ?? "/";
 
-    string siteName = siteRoot?.Value<string>("siteName") ?? "Varmelast";
+    string siteName = Varmelast.Umbraco.Models.ThemeChrome.SiteName(
+        siteRoot?.Value<string>("siteName"), "Varmelast");
+
+    // Meta Data tab (SiteStructureBootstrapper.EnsureMetaDataTabsAsync - VU-2).
+    //
+    // Each field is optional to an editor, so each has its own fall-through: Meta Title falls back to
+    // the page's own node name (never to an empty <title>), the description to nothing at all (an
+    // empty tag is worse than a missing one), and Meta Robots to the inherit walk in
+    // PublishedContentExtensions.EffectiveMetaRobots - "Inherit" means "take my nearest ancestor's
+    // explicit value", which null resolves to "no robots tag".
+    //
+    // Meta Title is a <meta name="title"> tag, NOT visible page copy - the <title> element below is
+    // the visible part and is built separately.
+    string? metaTitleRaw = Model.Value<string>("metaTitle");
+    string metaTitle = Varmelast.Umbraco.Models.ThemeChrome.EffectiveMetaTitle(metaTitleRaw, Model.Name);
+    string? metaDescription = Varmelast.Umbraco.Models.ThemeChrome.MetaDescription(
+        Model.Value<string>("metaDescription"), fallback: null);
+    string? metaKeywords = Model.Value<string>("metaKeywords");
+    string? metaRobots = Model.EffectiveMetaRobots();
+    string? canonicalUrl = Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(Context.Request, Model.Url());
 }
 <!doctype html>
 <html lang="en">
@@ -24,6 +43,21 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <title>@siteName | @Model.Name</title>
+    @* Meta Data tab (VU-2). <title> above stays name-based - it is the visible part; these are the
+       machine-readable equivalents. A null value simply omits its tag. *@
+    <meta name="title" content="@metaTitle"/>
+    @if (!string.IsNullOrWhiteSpace(metaDescription)) {
+        <meta name="description" content="@metaDescription"/>
+    }
+    @if (!string.IsNullOrWhiteSpace(metaKeywords)) {
+        <meta name="keywords" content="@metaKeywords"/>
+    }
+    @if (!string.IsNullOrWhiteSpace(metaRobots)) {
+        <meta name="robots" content="@metaRobots"/>
+    }
+    @if (!string.IsNullOrWhiteSpace(canonicalUrl)) {
+        <link rel="canonical" href="@canonicalUrl"/>
+    }
     @RenderSection("head", required: false)
 </head>
 <body>

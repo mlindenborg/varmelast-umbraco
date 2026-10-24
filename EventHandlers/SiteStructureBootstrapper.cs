@@ -49,6 +49,17 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // (doc section 9, steps 3-4).
     private static readonly string[] ComponentAliases = { "varmelastHeroComponent" };
 
+    // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
+    // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
+    // editor could fill in and never see rendered.
+    private static readonly string[] PageLikeAliases = { "homePage" };
+
+    // The Meta Robots dropdown contents. "Inherit" first because it is the default value a fresh
+    // property gets, and PublishedContentExtensions.EffectiveMetaRobots is what resolves it by
+    // walking the ancestor chain.
+    private static readonly string[] MetaRobotsOptions =
+        ["Inherit", "index, follow", "index, nofollow", "noindex, follow", "noindex, nofollow"];
+
     private readonly IContentTypeService _contentTypeService;
     private readonly IDataTypeService _dataTypeService;
     private readonly IContentService _contentService;
@@ -104,6 +115,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         int? homeTemplateId = await EnsureHomePageTypeAsync(siteRootType, userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
+
+        // Meta data on every page-like type (VU-2). Runs after the page types above exist, because
+        // homePage is created in this same method - a pass before it would find nothing to heal -
+        // and it re-resolves each alias rather than reusing the caller's object, since the in-memory
+        // copies held onto by the Ensure* steps above predate every property this pass adds.
+        await EnsureMetaDataTabsAsync(userKey);
 
         // Only after every component type exists: make each one creatable in both folders and
         // pickable in both pickers.
@@ -420,6 +437,39 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return created;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Meta data (VU-2)
+    // ---------------------------------------------------------------------------------------------
+
+    // The "Meta" tab > "Meta Data" group (Meta Title / Meta Keywords / Meta Description / Meta
+    // Robots) on every page-like type. Keyed off the metaTitle property alias, so an install whose
+    // homePage already has a Meta Data tab is left alone rather than getting a second, duplicate one.
+    //
+    // Runs for EVERY page-like type on every boot, not only the ones this bootstrapper created: that
+    // is what makes the tab self-heal if an editor deletes it by hand.
+    private async Task EnsureMetaDataTabsAsync(Guid userKey)
+    {
+        foreach (string alias in PageLikeAliases)
+        {
+            IContentType? contentType = _contentTypeService.Get(alias);
+            if (contentType is null)
+            {
+                continue;
+            }
+
+            await ContentTypeEnsure.EnsureMetaDataTabAsync(
+                _contentTypeService,
+                _dataTypeService,
+                _propertyEditors,
+                _configurationEditorJsonSerializer,
+                _shortStringHelper,
+                _logger,
+                contentType,
+                MetaRobotsOptions,
+                userKey);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
