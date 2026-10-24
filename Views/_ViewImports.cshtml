@@ -3,4 +3,8 @@
 @using Umbraco.Cms.Web.Common.Views
 @using Umbraco.Cms.Core.Models.PublishedContent
 @using Microsoft.AspNetCore.Html
+@* Our own helpers, so a view can write Model.EffectiveMetaRobots() / ThemeChrome.SiteName(...)
+   without a namespace qualifier. *@
+@using Varmelast.Umbraco.Models
+@using Varmelast.Umbraco.Extensions
 @addTagHelper *, Microsoft.AspNetCore.Mvc.TagHelpers
