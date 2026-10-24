@@ -12,7 +12,7 @@ public class RobotsController : ControllerBase
     [HttpGet("robots.txt")]
     public IActionResult Get()
     {
-        var sitemapUrl = $"{Request.Scheme}://{Request.Host}/sitemap.xml";
+        var sitemapUrl = $"{Request.Scheme}://{Request.Host}/sitemap";
 
         var body = string.Join("\n",
             "User-agent: *",
