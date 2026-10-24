@@ -859,6 +859,9 @@ Structure first. Design later.
 
 ## 17. Current state of this repo
 
+**Start with `docs/session-handoff.md`** — it is the snapshot of what exists, what was verified, and
+what the remaining work is (also tracked as Jira stories VU-2…VU-9 under the VU-1 epic).
+
 Implemented from §5, §6, §8, §9 and §10 of this doc. Verify with:
 
 ```powershell
