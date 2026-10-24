@@ -46,21 +46,22 @@ public class SitemapController : ControllerBase
 
     /// <summary>
     /// Builds a basic sitemap XML with the home page URL.
+    /// Uses XNamespace to avoid namespace prefix conflicts.
     /// </summary>
     private string BuildSitemap()
     {
-        // Basic sitemap with just the home page URL
-        // This can be enhanced later to crawl all published content
-        // and filter to only pages (not components), as per VU-4 requirements
-        var url = "/home";
+        // Use XNamespace to properly handle the sitemap namespace
+        var sitemapNs = "http://www.sitemaps.org/schemas/sitemap/0.9";
 
         var doc = new XDocument(
             new XDeclaration("1.0", "utf-8", "yes"),
-            new XElement("urlset",
-                new XAttribute("xmlns", "http://www.sitemaps.org/schemas/sitemap/0.9"),
-                new XElement("url",
-                    new XElement("loc", url),
-                    new XElement("lastmod", DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")))
+            new XElement(
+                XName.Get("urlset", sitemapNs),
+                new XElement(
+                    XName.Get("url", sitemapNs),
+                    new XElement(XName.Get("loc", sitemapNs), "/home"),
+                    new XElement(XName.Get("lastmod", sitemapNs), DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"))
+                )
             )
         );
 
