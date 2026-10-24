@@ -73,11 +73,6 @@ Local unattended install credentials are stored in the git-ignored:
 appsettings.Local.json
 ```
 
-Log in with:
-
-- Email: `admin@varmelast.local`
-- Password: `Varmelast!2026dev`
-
 Change these before using this setup anywhere other than local development.
 
 ## Notes
