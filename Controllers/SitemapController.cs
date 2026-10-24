@@ -8,9 +8,10 @@ namespace Varmelast.Umbraco.Controllers;
 /// <summary>
 /// Generates a dynamic sitemap.xml for the Umbraco site (VU-4).
 /// Only includes pages (not components embedded on multiple pages with no single canonical URL).
+/// Route: /sitemap (not /sitemap.xml)
 /// </summary>
 [ApiController]
-[Route("sitemap.xml")]
+[Route("sitemap")]
 public class SitemapController : ControllerBase
 {
     private readonly ILogger<SitemapController> _logger;
@@ -26,7 +27,7 @@ public class SitemapController : ControllerBase
     [HttpGet]
     public IActionResult Get()
     {
-        _logger.LogInformation("Generating sitemap.xml");
+        _logger.LogInformation("Generating sitemap");
 
         try
         {
