@@ -7,14 +7,13 @@ using Umbraco.Cms.Core.Services;
 
 namespace Varmelast.Umbraco.EventHandlers;
 
-// Creates the per-page "Components" folder (pageComponentsFolder) under every page-like node the
-// first time that node is published - so the local components an editor picks in the page's own
-// Components tab always have a home, no matter which path created the page (backoffice Create
-// dialog included).
+// Makes a published page structurally complete: its local "Components" folder AND a Meta Robots
+// value. Runs on ContentPublishedNotification, so every creation path is covered (backoffice
+// Create dialog, imports, a programmatic publish).
 //
 // The page-like alias list has to be maintained: every new page document type this project grows
-// needs an entry here, or its pages never get a Components folder. See docs/umbraco-scaffolding.md
-// section 11.
+// needs an entry here, or its pages get neither folder nor default. See
+// docs/umbraco-scaffolding.md section 11.
 public class PageComponentsFolderCreator : INotificationHandler<ContentPublishedNotification>
 {
     // Content-type aliases, not template aliases - a page rendered through several theme templates
@@ -49,8 +48,38 @@ public class PageComponentsFolderCreator : INotificationHandler<ContentPublished
             if (_pageAliases.Contains(content.ContentType.Alias))
             {
                 EnsureFolder(content, ComponentsFolderAlias, ComponentsFolderName);
+                EnsureMetaRobotsDefault(content);
             }
         }
+    }
+
+    // Umbraco 18 has no PropertyType.DefaultValue, so "Inherit" is stamped on the node rather than
+    // declared on the content type. A blank ALREADY behaves as Inherit (EffectiveMetaRobots walks
+    // up), but an editor opening the page should see "Inherit" selected instead of an empty
+    // dropdown.
+    //
+    // Never overwrites an explicit choice: only a blank is filled, so an editor who picked
+    // "noindex, follow" keeps it across every later re-publish.
+    private void EnsureMetaRobotsDefault(IContent content)
+    {
+        // Re-fetch by id - the notification's snapshot can predate the Meta Data tab added earlier
+        // in the same boot, so Properties may not know about metaRobots yet (same stale-snapshot
+        // trap as SiteStructureBootstrapper's node seeding).
+        IContent? fresh = _contentService.GetById(content.Id);
+        if (fresh is null || !fresh.Properties.Contains("metaRobots"))
+        {
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(fresh.GetValue<string>("metaRobots")))
+        {
+            return;
+        }
+
+        // DropDown.Flexible deserializes its source as string[], so the value must be seeded as a
+        // JSON array - a raw string throws at render time.
+        fresh.SetValue("metaRobots", "[\"Inherit\"]");
+        _contentService.Save(fresh);
     }
 
     private void EnsureFolder(IContent content, string folderAlias, string folderName)

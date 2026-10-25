@@ -44,6 +44,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     private const string PageComponentsFolderAlias = "pageComponentsFolder";
     private const string GlobalComponentsFolderAlias = "globalComponentsFolder";
 
+    // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
+    // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
+    private const string NotFoundPageAlias = "notFoundPage";
+    private const string NotFoundTemplateAlias = "notFoundPageVarmelast";
+
     // Every component type this bootstrapper knows about. All of them are creatable in both
     // component folders and pickable through both component pickers - the two gates are separate
     // (doc section 9, steps 3-4).
@@ -116,6 +121,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
+        // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
+        // notFoundPage as a child, and homePage is created in this same method.
+        int? notFoundTemplateId = await EnsureNotFoundPageTypeAsync(userKey);
+
         // Meta data on every page-like type (VU-2). Runs after the page types above exist, because
         // homePage is created in this same method - a pass before it would find nothing to heal -
         // and it re-resolves each alias rather than reusing the caller's object, since the in-memory
@@ -138,7 +147,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         // Content nodes last - they reference the types/templates created above.
-        await EnsureSiteContentNodesAsync(homeTemplateId, userKey);
+        await EnsureSiteContentNodesAsync(homeTemplateId, notFoundTemplateId, userKey);
 
         _logger.LogInformation(
             "SiteStructure: homePage, {HomeTemplate} template, both component folders and {Components} component type(s) ensured.",
@@ -621,7 +630,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // Nodes are created by code, not by hand in the backoffice, so a fresh clone reproduces the
     // same tree (doc section 7). Everything is matched by content-type alias, so an editor's own
     // differently-named instance is reused rather than duplicated.
-    private async Task EnsureSiteContentNodesAsync(int? homeTemplateId, Guid userKey)
+    private async Task EnsureSiteContentNodesAsync(int? homeTemplateId, int? notFoundTemplateId, Guid userKey)
     {
         IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
         IContentType? homePageType = _contentTypeService.Get(HomePageAlias);
@@ -671,6 +680,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             }
 
             await EnsureComponentsFolderForNodeAsync(homePage);
+
+            // The custom 404 page (VU-3). Sits under homePage so NotFoundPageContentFinder finds it
+            // by walking homePage's children.
+            await EnsureNotFoundPageNodeAsync(homePage, notFoundTemplateId);
 
             // The site-wide component folder: a SIBLING of homePage under siteRoot, not inside it.
             await EnsureGlobalComponentsFolderAsync(root);
@@ -731,6 +744,130 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         await ContentTypeEnsure.EnsureNamedChildAsync(
             _contentService, _contentPublishingService, _logger,
             children, page, PageComponentsFolderAlias, "Components", templateId: null);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Custom 404 page (VU-3)
+    // ---------------------------------------------------------------------------------------------
+
+    // The notFoundPage type, its template, and the allow-list entry on homePage. Type and node are
+    // theme-agnostic; the template is gated on the theme folder actually shipping a 404 view, so a
+    // deployment without one does not advertise a template with no file behind it.
+    private async Task<int?> EnsureNotFoundPageTypeAsync(Guid userKey)
+    {
+        IContentType? notFoundType = _contentTypeService.Get(NotFoundPageAlias);
+        if (notFoundType is null)
+        {
+            IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+            IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+
+            if (textstring is null || textarea is null)
+            {
+                _logger.LogWarning("Could not resolve Textstring/Textarea data types - skipping notFoundPage.");
+                return null;
+            }
+
+            // Only what an editor needs to fill in the 404's message - shape/position is design and
+            // comes later (doc section 1).
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textarea, "bodyText") { Name = "Body Text" });
+
+            notFoundType = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = NotFoundPageAlias,
+                    Name = "404 Page",
+                    Icon = "icon-alert",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (notFoundType is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the notFoundPage content type.");
+        }
+
+        int? notFoundTemplateId = _environment.ThemeExists(ThemeFolder)
+            ? await ContentTypeEnsure.EnsureTemplateAsync(
+                _contentTypeService, _templateService, _logger, notFoundType,
+                $"404 Page ({ThemeFolder})", NotFoundTemplateAlias, userKey)
+            : null;
+
+        // A 404 lives under the home page, so homePage must allow it - without this the node cannot
+        // be created at all and NotFoundPageContentFinder finds nothing.
+        if (_contentTypeService.Get(HomePageAlias) is { } homePageType)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, homePageType, NotFoundPageAlias, userKey);
+        }
+
+        return notFoundTemplateId;
+    }
+
+    // The 404 content node itself, under the home page. Created by code so a fresh clone has the
+    // page; an editor then edits heading/bodyText in the backoffice like any other node.
+    //
+    // Not routed through EnsureNamedChildAsync: that helper creates-then-publishes, and "heading"
+    // is mandatory, so an empty node fails the publish with ContentInvalid. The default copy is
+    // written BEFORE the first publish instead - so a fresh install ships a valid, published 404.
+    //
+    // Re-publishes an existing-but-unpublished node too: an earlier boot seeded the node without
+    // its copy, the publish failed, and the node then sat invisible to NotFoundPageContentFinder
+    // (the published cache only holds published content) with no code path left to fix it.
+    private async Task EnsureNotFoundPageNodeAsync(IContent homePage, int? notFoundTemplateId)
+    {
+        List<IContent> children = GetChildren(homePage);
+
+        if (children.FirstOrDefault(c => c.ContentType.Alias.Equals(NotFoundPageAlias, StringComparison.OrdinalIgnoreCase)) is { } existing)
+        {
+            if (!existing.Published)
+            {
+                await SeedAndPublishAsync(existing);
+            }
+
+            return;
+        }
+
+        IContent node = _contentService.Create("404 Page", homePage, NotFoundPageAlias);
+        if (notFoundTemplateId.HasValue)
+        {
+            node.TemplateId = notFoundTemplateId;
+        }
+
+        children.Add(node);
+        await SeedAndPublishAsync(node);
+    }
+
+    // Writes the default copy only where the editor left it blank (an editor's real text is never
+    // overwritten), then publishes.
+    private async Task SeedAndPublishAsync(IContent node)
+    {
+        IContent fresh = _contentService.GetById(node.Id) ?? node;
+
+        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("heading")))
+        {
+            fresh.SetValue("heading", "Page not found");
+        }
+
+        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("bodyText")))
+        {
+            fresh.SetValue("bodyText", "Sorry, the page you were looking for could not be found.");
+        }
+
+        _contentService.Save(fresh);
+        await ContentTypeEnsure.PublishAsync(fresh, _contentPublishingService, _logger);
+        _logger.LogInformation("Published the notFoundPage content node {Key}.", fresh.Key);
     }
 
     // Umbraco's content-tree paging API on IContent. loadTemplates: true, or TemplateId is never

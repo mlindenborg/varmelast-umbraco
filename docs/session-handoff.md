@@ -165,19 +165,23 @@ Umbraco 18 table names differ from older docs: `cmsContentType`, `cmsContentNu`,
 
 ---
 
-## 6. Next step
+## 6. Where the stories stand
 
-Start with **VU-2 (meta data)** — it is the smallest story whose `Ensure*` helper is already
-ported, and it gives every later page type the Meta Data tab for free. Concretely:
+- **VU-2 meta data — done.** `EnsureMetaDataTabsAsync` ports `EnsureMetaDataTabAsync`; the layout
+  renders title / description / keywords / robots / canonical; `EffectiveMetaRobots` does the
+  inherit walk. Also: new pages now get `Inherit` stamped on `metaRobots` (Umbraco 18 has no
+  `PropertyType.DefaultValue`, so it is stamped on the node by `PageComponentsFolderCreator`).
+- **VU-4 sitemap — done.** Real `/sitemap.xml` walker: absolute URLs, real `lastmod`, depth-based
+  priority, noindex pages skipped.
+- **VU-5 robots.txt — done.** Dead `/checkout`, `/cart`, `/api/` rules removed.
+- **VU-3 404 — done.** `notFoundPage` type + node + `NotFoundPageContentFinder`; unmatched URLs
+  return a real 404 with the editor-editable page.
+- **VU-6 (languages + dictionary), VU-7 (culture-variant content), VU-8 (article page), VU-9
+  (DoD sweep) — not started.**
 
-1. Call `ContentTypeEnsure.EnsureMetaDataTabAsync` from `SiteStructureBootstrapper` for `homePage`.
-   Its signature needs the Meta Robots option list (`metaRobotsOptions`) — grab the reference list
-   from `umbraco-template`'s call site.
-2. Render title / description / keywords / robots + canonical in `_VarmelastLayout.cshtml`.
-3. Implement the robots "inherit" walk — reference: `umbraco-template/Extensions/PublishedContentExtensions.cs`
-   (`EffectiveMetaRobots`) and `Models/ThemeChrome.cs`.
+Next: VU-6, or VU-8 if you want another page type first.
 
-Then VU-3 (404), VU-4, VU-5, VU-6, VU-7, VU-8, VU-9 in that order.
+
 
 ## 7. Open questions for the user
 

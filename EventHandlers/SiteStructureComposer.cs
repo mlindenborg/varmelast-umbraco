@@ -17,5 +17,10 @@ public class SiteStructureComposer : IComposer
     {
         builder.AddNotificationHandler<ContentPublishedNotification, PageComponentsFolderCreator>();
         builder.AddNotificationAsyncHandler<UmbracoApplicationStartedNotification, SiteStructureBootstrapper>();
+
+        // Custom 404 (VU-3): an unmatched URL lands on the site's own notFoundPage node rather than
+        // Umbraco's generic page. Ordered AFTER the bootstrapper - nothing depends on order here,
+        // but the finder needs the node to exist to be useful, and this keeps that obvious.
+        builder.SetContentLastChanceFinder<NotFoundPageContentFinder>();
     }
 }
