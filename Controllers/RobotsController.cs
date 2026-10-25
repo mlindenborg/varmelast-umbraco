@@ -12,14 +12,11 @@ public class RobotsController : ControllerBase
     [HttpGet("robots.txt")]
     public IActionResult Get()
     {
-        var sitemapUrl = $"{Request.Scheme}://{Request.Host}/sitemap";
+        var sitemapUrl = $"{Request.Scheme}://{Request.Host}/sitemap.xml";
 
         var body = string.Join("\n",
             "User-agent: *",
             "Disallow: /umbraco/",
-            "Disallow: /checkout",
-            "Disallow: /cart",
-            "Disallow: /api/",
             $"Sitemap: {sitemapUrl}",
             "");
 

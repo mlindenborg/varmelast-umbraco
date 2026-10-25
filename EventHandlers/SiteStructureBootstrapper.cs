@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Hosting;
+﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
@@ -18,9 +18,9 @@ namespace Varmelast.Umbraco.EventHandlers;
 // fresh install, and re-heals it on every later boot:
 //
 //   siteRoot type + node
-//   └── homePage node (generic page, allowed as a child of itself) + Components folder
-//   └── Global Components folder (site-wide components)
-//        └── <shared component nodes>
+//   â””â”€â”€ homePage node (generic page, allowed as a child of itself) + Components folder
+//   â””â”€â”€ Global Components folder (site-wide components)
+//        â””â”€â”€ <shared component nodes>
 //
 // Plus, code-side only: the pageComponentsFolder/globalComponentsFolder content types, the
 // Page/Global Components Picker data types, the varmelastHeroComponent component type, and the
@@ -614,9 +614,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // One content tree per site, exactly the shape in doc section 2:
     //
     //   siteRoot
-    //   ├── homePage (Home)
-    //   │   └── Components
-    //   └── Global Components
+    //   â”œâ”€â”€ homePage (Home)
+    //   â”‚   â””â”€â”€ Components
+    //   â””â”€â”€ Global Components
     //
     // Nodes are created by code, not by hand in the backoffice, so a fresh clone reproduces the
     // same tree (doc section 7). Everything is matched by content-type alias, so an editor's own
