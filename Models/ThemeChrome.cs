@@ -40,4 +40,46 @@ public static class ThemeChrome
     /// </summary>
     public static string EffectiveMetaTitle(string? metaTitle, string modelName)
         => !string.IsNullOrWhiteSpace(metaTitle) ? metaTitle : modelName;
+
+    /// <summary>
+    /// True when linkUrl is the current page or one of its ancestors, compared by URL path. The home
+    /// link ("/") is active only on the home page itself - as the ancestor of every page it would
+    /// otherwise underline everywhere. Query strings and fragments are ignored.
+    /// </summary>
+    public static bool IsActiveLink(string? currentUrl, string? linkUrl)
+    {
+        string? current = PathOf(currentUrl)?.TrimEnd('/');
+        string? link = PathOf(linkUrl)?.TrimEnd('/');
+        if (current is null || link is null)
+        {
+            return false;
+        }
+
+        if (link.Length == 0)
+        {
+            return current.Length == 0;
+        }
+
+        return current.Equals(link, StringComparison.OrdinalIgnoreCase)
+            || current.StartsWith(link + "/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A root-relative url is taken as it is (Uri would read "/x" as a file path on Linux); an absolute
+    // one reduces to its path; anything else (mailto:, a bare word) has no path to compare.
+    private static string? PathOf(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        if (url.StartsWith('/'))
+        {
+            return url.Split('?', '#')[0];
+        }
+
+        return Uri.TryCreate(url, UriKind.Absolute, out Uri? absolute) && absolute.Scheme.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? absolute.AbsolutePath
+            : null;
+    }
 }

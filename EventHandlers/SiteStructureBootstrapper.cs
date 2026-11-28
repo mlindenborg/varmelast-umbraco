@@ -114,6 +114,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         await EnsureComponentPickerDataTypesAsync(userKey);
 
         IContentType? siteRootType = await EnsureSiteRootTypeAsync(userKey);
+        await EnsureSiteSettingsTabAsync(userKey);
 
         // The two component folder types, before any component type is allowed into them.
         await EnsureComponentsFolderTypeAsync(
@@ -215,6 +216,49 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             "Site Root", SiteRootTemplateAlias, userKey);
 
         return siteRootType;
+    }
+
+    // The "Site Settings" tab on siteRoot (VU-35): everything the shared chrome renders from one place.
+    // Header and footer both read the contact block, so it is entered once here (VU-36 reuses it).
+    // Nothing is seeded: the navigation links point at pages that do not exist yet, and an empty
+    // language switch URL keeps the EN link hidden until the translation stories land (VU-6, VU-7).
+    private async Task EnsureSiteSettingsTabAsync(Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+        IDataType? urlPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Multi URL Picker", "Umbraco.MultiUrlPicker");
+
+        (string Alias, string Name, IDataType? Type)[] properties =
+        {
+            ("logo", "Logo", mediaPicker),
+            ("navigationLinks", "Navigation Links", urlPicker),
+            ("languageSwitchUrl", "Language Switch URL (empty hides the link)", textstring),
+            ("contactName", "Contact Name", textstring),
+            ("contactAddress", "Contact Address", textarea),
+            ("contactPhone", "Contact Phone", textstring),
+            ("contactEmail", "Contact Email", textstring),
+        };
+
+        foreach ((string alias, string name, IDataType? type) in properties)
+        {
+            // Re-resolved for every property: the helper saves the type each time, so a copy held from
+            // the previous iteration predates that save.
+            IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+            if (siteRootType is null)
+            {
+                return;
+            }
+
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, siteRootType,
+                "siteSettings", alias, name, type, userKey,
+                groupName: "Site Settings", createGroupIfMissing: true);
+        }
     }
 
     // The two container types components live in. Distinct from a component being pickable - this

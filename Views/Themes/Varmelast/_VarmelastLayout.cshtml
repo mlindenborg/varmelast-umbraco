@@ -36,6 +36,23 @@
     string? metaKeywords = Model.Value<string>("metaKeywords");
     string? metaRobots = Model.EffectiveMetaRobots();
     string? canonicalUrl = Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(Context.Request, Model.Url());
+
+    // Header content (VU-35) - all of it lives on siteRoot's "Site Settings" tab, entered once and
+    // shared with the footer (VU-36). Every value is optional: a blank one simply leaves its part out.
+    MediaWithCrops? logo = siteRoot?.Value<MediaWithCrops>("logo");
+    IEnumerable<Link> navigationLinks = siteRoot?.Value<IEnumerable<Link>>("navigationLinks") ?? Enumerable.Empty<Link>();
+    string? languageSwitchUrl = siteRoot?.Value<string>("languageSwitchUrl");
+    string? contactName = siteRoot?.Value<string>("contactName");
+    string[] addressLines = (siteRoot?.Value<string>("contactAddress") ?? string.Empty)
+        .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    string? contactPhone = siteRoot?.Value<string>("contactPhone");
+    string? contactEmail = siteRoot?.Value<string>("contactEmail");
+    string? contactEmailDisplay = contactEmail?.Replace("@", " (a) ");
+    string currentUrl = Model.Url();
+
+    // The source's entrance animation is scoped to body.home, so the body carries the class too.
+    // True when this page IS the site's home page, not merely a page that links to it.
+    bool isHomePage = homePage is not null && Model.Id == homePage.Id;
 }
 <!doctype html>
 <html lang="en">
@@ -60,12 +77,82 @@
     }
     @* Varmelast theme styles (VU-29). One stylesheet for the whole theme so every component shares
        the tokens in its :root block - a component adds its rules here rather than its own <link>. *@
+    <script>document.documentElement.className += ' js';</script>
     <link rel="stylesheet" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
 </head>
-<body>
-    <header>
-        <a href="@homeUrl">@siteName</a>
+<body class="@(isHomePage ? "home" : null)">
+    @* Inverse header (VU-35). Chrome, not a component: it renders on every page through this layout.
+       Ported from the Sitecore design: Themes/src/layouts/base/header--inverse.html for the markup,
+       Themes/src/sass/base/_header.scss for the styles. The source's grid classes are replaced with
+       plain CSS, and its background-image logo with a real <img> so an editor's media pick drives it.
+
+       The source header is position: fixed, so <main> is offset by the header height rather than
+       the header taking up flow space. *@
+    <header class="varmelast-header">
+        <div class="varmelast-header__inner">
+            <a class="varmelast-header__brand" href="@homeUrl">
+                @if (logo is not null)
+                {
+                    @* The source sets this from CSS background-size: contain with a fixed
+                       width/height. An <img> with the same intrinsic limits renders the same way
+                       and stays editable through the media picker. *@
+                    <img src="@logo.GetCropUrl(height: 80, quality: 90)" alt="@siteName"/>
+                }
+                else
+                {
+                    <span class="varmelast-header__name">@siteName</span>
+                }
+            </a>
+
+            @* Open button: the source's "burger", three bars. Hidden unless JS can drive it, so
+               without JavaScript the links stay visible and reachable. *@
+            <button type="button" class="varmelast-header__toggle" aria-expanded="false" aria-controls="varmelast-nav">
+                <span aria-hidden="true"></span>
+                <span class="varmelast-visually-hidden">Menu</span>
+            </button>
+
+            @* Close button: the source's "x", shown only in the open overlay. Starts hidden, so its
+               aria-expanded must also read "menu closed" for screen readers. *@
+            <button type="button" class="varmelast-header__close" aria-expanded="false" aria-controls="varmelast-nav">
+                <span aria-hidden="true"></span>
+                <span class="varmelast-visually-hidden">Close</span>
+            </button>
+
+            <nav id="varmelast-nav" class="varmelast-header__nav" aria-label="Hovednavigation">
+                <ul>
+                    @foreach (Link link in navigationLinks)
+                    {
+                        // The source marks a link active by an exact path match plus an ancestor
+                        // walk, and gives the current page's link a "current" marker.
+                        bool active = link.Type == LinkType.Content
+                            && Varmelast.Umbraco.Models.ThemeChrome.IsActiveLink(currentUrl, link.Url);
+                        <li class="@(active ? "active" : null)">
+                            <a href="@link.Url" aria-current="@(active ? "page" : null)"
+                               target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
+                               rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
+                        </li>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(languageSwitchUrl))
+                    {
+                        <li class="varmelast-header__lang"><a href="@languageSwitchUrl" lang="en" hreflang="en">EN</a></li>
+                    }
+                </ul>
+
+                @if (!string.IsNullOrWhiteSpace(contactName) || addressLines.Length > 0 || !string.IsNullOrWhiteSpace(contactPhone) || !string.IsNullOrWhiteSpace(contactEmail))
+                {
+                    @* The source hides this block on desktop and shows it centred inside the open
+                       mobile overlay, same for both menu states. *@
+                    <small class="varmelast-header__contact">
+                        @if (!string.IsNullOrWhiteSpace(contactName)) { @contactName <br/> }
+                        @foreach (string line in addressLines) { @line <br/> }
+                        @if (!string.IsNullOrWhiteSpace(contactPhone)) { <text>T: @contactPhone</text> <br/> }
+                        @* The live site writes the address as "name (a) domain" so it cannot be scraped. *@
+                        @if (!string.IsNullOrWhiteSpace(contactEmail)) { <text>M: @contactEmailDisplay</text> }
+                    </small>
+                }
+            </nav>
+        </div>
     </header>
 
     <main>
@@ -76,6 +163,7 @@
         <p>&copy; @DateTime.UtcNow.Year @siteName</p>
     </footer>
 
+    <script src="~/js/themes/varmelast-nav.js" defer></script>
     @RenderSection("scripts", required: false)
 </body>
 </html>
