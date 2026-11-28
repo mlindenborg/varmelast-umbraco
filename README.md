@@ -4,16 +4,22 @@ Clean local Umbraco CMS installation.
 
 ## Version
 
-- Umbraco CMS: `18.2.1`
+- Umbraco CMS: `18.3.2`
 - Target framework: `.NET 10.0`
 - Package management: Central Package Management
-- Development database: SQLite
+- Development database: **SQL Server** (Docker container) — migrated from SQLite (VU-10)
 
 ## Run
 
 ```powershell
+docker run -d --name varmelast-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<pwd> -e MSSQL_PID=Express -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
 dotnet run --project .\Varmelast.Umbraco.csproj --launch-profile "Umbraco.Web.UI"
 ```
+
+The container must be running first — without it the app cannot reach its database.
+`14330` is used rather than `1433` because `1433` is already taken by
+`umbraco-tenants-mssql`, the shared database server belonging to the `umbraco-easygo` project.
+Do not take that port.
 
 Default local URLs:
 
@@ -37,15 +43,18 @@ The whole site scaffold is created in code on first boot by
 Varmelast (siteRoot)
 ├── Home (homePage)
 │   └── Components           <- page-local components
+│   └── 404 Page             <- custom 404, editor-editable
 └── Global Components        <- components shared across every page
 ```
 
 On top of that it creates:
 
 - content types `siteRoot`, `homePage` (alias, display name `Page`), `pageComponentsFolder`,
-  `globalComponentsFolder`, `varmelastHeroComponent`
-- templates `siteRoot` and `homePageVarmelast` (allowed and default on `homePage`)
-- data types `Page Components Picker` and `Global Components Picker`
+  `globalComponentsFolder`, `notFoundPage`, `varmelastHeroComponent`
+- templates `siteRoot`, `homePageVarmelast`, `notFoundPageVarmelast` (allowed and default on
+  their types)
+- data types `Page Components Picker`, `Global Components Picker`
+- the Meta Data tab with `Inherit` stamped as the default for new pages
 - allowed children, the page `Components` tab (`components` / `globalComponents`)
 
 A page only renders components picked in its own Components tab - page-local first, then global -
@@ -54,20 +63,25 @@ through one theme renderer: `Views/Themes/Varmelast/Components/_VarmelastCompone
 registered in `Program.cs` after `.AddWebsite()`.
 
 Publishing any `homePage` node also creates its local `Components` folder
-(`EventHandlers/PageComponentsFolderCreator.cs`).
+(`EventHandlers/PageComponentsFolderCreator.cs`), and stamps `Inherit` into its Meta Robots
+dropdown (Umbraco 18 has no `PropertyType.DefaultValue`).
+
+SEO surfaces: `/sitemap.xml` (absolute URLs, real `lastmod`, depth-based priority, noindex pages
+skipped) and `/robots.txt`.
 
 ## Adding a component or page type
 
 Follow `docs/umbraco-scaffolding.md` sections 8 and 9. In short: alias it
 `varmelast<Name>` / `varmelastArticlePage`, create the type through an `Ensure*` in
-`SiteStructureBootstrapper`, allow it under the right folder, add its key to both picker filters,
+`SiteStructureBootstrapper`, allow it under the right parent, add its key to both picker filters,
 add its partial under `Views/Themes/Varmelast/Components/` as `_Varmelast<Name>.cshtml`, and
 register the alias in the theme component renderer map. Add new page-like aliases to
-`PageComponentsFolderCreator._pageAliases` too, or those pages never get a Components folder.
+`PageComponentsFolderCreator._pageAliases` too, or those pages get no Components folder and no
+`Inherit` default.
 
 ## Local unattended install credentials
 
-Local unattended install credentials are stored in the git-ignored:
+The SQL Server connection string and the unattended install credentials live in the git-ignored:
 
 ```text
 appsettings.Local.json
@@ -77,6 +91,10 @@ Change these before using this setup anywhere other than local development.
 
 ## Notes
 
-- SQLite database files are generated under `umbraco/Data/` and are ignored by Git.
+- SQLite is fully removed — no `Umbraco.Cms.Persistence.Sqlite` reference, no SQLite connection
+  strings, no `|DataDirectory|` paths.
+- The database lives entirely in the Docker volume. `reset_umbraco.ps1` deletes it for a fresh
+  install.
 - Logs are generated under `umbraco/Logs/` and are ignored by Git.
-- The SQLite connection string intentionally does not use `Cache=Shared`, following Umbraco's SQLite guidance.
+- Umbraco auto-writes dead 6-line stubs at `Views/{templateAlias}.cshtml` whenever a template is
+  created. Sweep them per scaffolding doc section 14 - the themed counterpart always wins.
