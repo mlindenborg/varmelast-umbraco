@@ -31,14 +31,23 @@ Never cut: validation at trust boundaries, error handling that prevents data los
 
 (Yes, this file also applies to agents working on the ponytail repo itself. Especially to them.)
 
-## Git workflow: review, then PR, then merge
+## Git workflow: branch first, review, then PR
 
-**Nothing lands on `main` by a direct commit.** Every change goes: branch → code review → PR → review → merge.
-The only exception is a branch that auto-closes its own PR, which does not exist yet.
+**Nothing lands on `main` by a direct commit, and nothing is developed on `main`.** Every change goes:
+branch → code review → PR → review → merge.
 
-1. **Branch off the latest `origin/main`.** Never branch off a stale local `main`, and never off another
-   feature branch. `git fetch origin` first.
-2. **Commit on the branch, not on `main`.** Do not `git push origin main` at any point in the flow.
+**Several agents work on this repo at the same time, so the first rule is isolation.**
+Create a feature branch **before you write any code** — before the first file, not after. Two agents
+editing the same files on `main` overwrite each other's work with no warning, and the same is true of
+two agents committing to the same branch. One branch per Jira story, per agent, per change.
+
+1. **Branch off the latest `origin/main` before starting.** Never branch off a stale local `main`, and
+   never off another feature branch. `git fetch origin` first, then
+   `git checkout -b <story-slug> origin/main`.
+   Name the branch after the story so it is obvious who is doing what: `vu-10-sqlserver`,
+   `vu-12-hero-component`, `fix-readme-tree-diagram`. The Jira key in front is the useful part.
+2. **Do all work on that branch.** Do not commit on `main`, do not `git push origin main`, and do not
+   commit to a branch another agent created — start your own, even for a small fix.
 3. **Run a code review before opening the PR.** Re-read the whole diff yourself — not just the lines
    you meant to write — and check it against the rules above: smallest change, no dead code, no
    secrets, error handling kept, and one test or self-check for non-trivial logic. Fix what you find,
@@ -49,6 +58,11 @@ The only exception is a branch that auto-closes its own PR, which does not exist
    Use the full path `C:\Program Files\GitHub CLI\gh.exe` — `gh` is not on this machine's `PATH`.
 6. **Merge only after the user says so.** Then delete the branch locally and remotely, and
    `git remote prune origin`.
+
+**One story, one branch.** If a story turns into two unrelated changes, split them into two branches
+and two PRs — a reviewer should be able to say yes to the whole thing at once. If you find unrelated
+breakage while working on a story, do not bundle the fix into the same branch: commit it separately so
+the reviewer sees it.
 
 **Secrets.** `appsettings.Local.json` holds the SQL Server credentials and the unattended-install
 password. It is git-ignored and stays that way. Never stage it, never paste its contents into a
