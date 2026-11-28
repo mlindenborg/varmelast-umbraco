@@ -42,7 +42,7 @@ The whole site scaffold is created in code on first boot by
 ```text
 Varmelast (siteRoot)
 ├── Home (homePage)
-│   └── Components           <- page-local components
+│   ├── Components           <- page-local components
 │   └── 404 Page             <- custom 404, editor-editable
 └── Global Components        <- components shared across every page
 ```
