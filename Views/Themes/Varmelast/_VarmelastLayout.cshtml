@@ -58,6 +58,9 @@
     @if (!string.IsNullOrWhiteSpace(canonicalUrl)) {
         <link rel="canonical" href="@canonicalUrl"/>
     }
+    @* Varmelast theme styles (VU-29). One stylesheet for the whole theme so every component shares
+       the tokens in its :root block - a component adds its rules here rather than its own <link>. *@
+    <link rel="stylesheet" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
 </head>
 <body>

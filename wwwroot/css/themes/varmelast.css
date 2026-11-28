@@ -1,0 +1,132 @@
+/* Varmelast theme styles (VU-29, hero component).
+   Ported from pintle-veks-sitecore-solutions-ui/Themes/src/sass - see
+   https://pintle.atlassian.net/browse/VU-29. Tokens are kept as CSS custom properties so an
+   editor-editable theme colour can override them later; values are copied verbatim from
+   abstracts/variables/_varmelast.scss rather than re-picked. */
+
+:root {
+    /* $vl-* tokens from _varmelast.scss */
+    --vl-white: #ffffff;
+    --vl-green: #70C855;
+    --vl-dark-blue: #00264A;
+    --vl-grey-light: #F5F5F5;
+    --vl-grey-medium: #EBEEF2;
+    --vl-grey-dark: #8496AF;
+    --vl-header-desktop-height: 92px;
+    --vl-header-mobile-height: 70px;
+
+    /* hero */
+    --vl-hero-text-color: var(--vl-white);
+    --vl-hero-link-color: var(--vl-green);
+    --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
+}
+
+/* ---------------------------------------------------------------- hero
+   Source: components/_hero.scss. Foundation's responsive-embed(widescreen)
+   becomes aspect-ratio, and its breakpoint() mixin becomes plain media queries
+   (large down = max-width 1023px, small only = max-width 639px).
+   The entrance animation (motion-ui + WOW.js) is deliberately not ported: it
+   hides the text until images load, so a JS failure would leave the hero
+   invisible. */
+.varmelast-hero {
+    position: relative;
+    aspect-ratio: 16 / 9; /* responsive-embed(widescreen) */
+    overflow: hidden;
+    margin-bottom: 0;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: cover;
+}
+
+/* The source hides this element with visibility:hidden - it exists only to
+   preload the image for its animation. Here it IS the background, so it is
+   visible and stretched behind the scrim. */
+.varmelast-hero__background {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The dark scrim on the left third. */
+.varmelast-hero::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: 40%;
+    background: var(--vl-hero-overlay-color);
+    z-index: 1;
+}
+
+.varmelast-hero__content {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    max-width: 1600px; /* $vl-main-content-width */
+    margin: 0 auto;
+    padding: 0 30px 130px; /* $vl-grid-container-padding + 130 */
+}
+
+.varmelast-hero__content h1 {
+    line-height: 45px;
+    margin-bottom: 25px;
+    color: var(--vl-hero-text-color);
+}
+
+.varmelast-hero__content p {
+    font-size: 18px;
+    line-height: 28px;
+    margin-bottom: 50px;
+    color: var(--vl-hero-text-color);
+}
+
+/* The source puts the text in a Foundation large-4 cell - a third of the container - so the copy
+   stays a narrow column beside the scrim instead of spanning the photo. On narrow screens the cell
+   goes full width, which is the default once max-width is cleared below. */
+.varmelast-hero__content h1,
+.varmelast-hero__content p {
+    max-width: 33%;
+}
+
+@media (max-width: 1023px) {
+    .varmelast-hero__content h1,
+    .varmelast-hero__content p {
+        max-width: 100%;
+    }
+}
+
+/* breakpoint(large down) */
+@media (max-width: 1023px) {
+    .varmelast-hero__content {
+        padding-bottom: 30px;
+    }
+
+    .varmelast-hero__content h1 {
+        font-size: 30px;
+        line-height: 36px;
+    }
+}
+
+/* breakpoint(medium down) - the scrim covers the whole image once the text
+   sits on top of the photo instead of beside it */
+@media (max-width: 1023px) {
+    .varmelast-hero::before {
+        width: 100%;
+    }
+}
+
+/* breakpoint(small only) */
+@media (max-width: 639px) {
+    .varmelast-hero:first-child {
+        margin-top: calc(-1 * var(--vl-header-mobile-height));
+    }
+
+    .varmelast-hero__content {
+        padding-bottom: 20px;
+    }
+}

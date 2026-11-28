@@ -3,13 +3,15 @@
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
 @{
     // Renders one varmelastHeroComponent node - the properties matched on the content type's own
-    // "Hero" tab (SiteStructureBootstrapper.EnsureHeroComponentTypeAsync). Design/markup comes
-    // later (doc section 1); what matters now is that each property is read defensively, so a
+    // "Hero" tab (SiteStructureBootstrapper.EnsureHeroComponentTypeAsync). Styling lives in
+    // wwwroot/css/themes/varmelast.css (VU-29). Each property is still read defensively, so a
     // component with blanks renders an empty section instead of throwing.
     string? heading = Model.Value<string>("heading");
     string? bodyText = Model.Value<string>("bodyText");
     MediaWithCrops? backgroundImage = Model.Value<MediaWithCrops>("backgroundImage");
 }
+@* alt="" because the image is decorative - the heading carries the meaning, and the section
+   already announces itself. *@
 <section class="varmelast-hero">
     @if (backgroundImage is not null)
     {
