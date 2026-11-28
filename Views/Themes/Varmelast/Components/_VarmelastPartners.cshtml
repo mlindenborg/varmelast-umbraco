@@ -1,0 +1,65 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Renders one varmelastPartnersComponent node (VU-33): a heading plus a repeatable set of partner
+    // tiles, each a varmelastPartnerItem child.
+    //
+    // The tiles are child content nodes rather than a Block List or a repeated property - Umbraco has
+    // no "repeatable field" without one of those, and child nodes keep the editing model identical to
+    // the rest of this project. Every read is defensive so a section with no tiles renders its
+    // heading alone rather than throwing.
+    string? heading = Model.Value<string>("heading");
+
+    // Children() is the v18 method form - the IPublishedContent.Children property was removed
+    // (scaffolding doc section 12).
+    IEnumerable<IPublishedContent> partners =
+        Model.Children().Where(c => c.ContentType.Alias == "varmelastPartnerItem");
+}
+<section class="varmelast-partners">
+    @* The heading is mandatory on the content type, but an editor can still blank it. *@
+    @if (!string.IsNullOrWhiteSpace(heading))
+    {
+        <h2>@heading</h2>
+    }
+    @if (partners.Any())
+    {
+        <div class="varmelast-partners__items">
+            @foreach (IPublishedContent partner in partners)
+            {
+                string? partnerName = partner.Value<string>("partnerName");
+                MediaWithCrops? logo = partner.Value<MediaWithCrops>("logo");
+                Link? link = partner.Value<Link>("link");
+
+                // The design wraps each tile in a link, but a partner without one still renders its
+                // logo - so the anchor is optional rather than required.
+                <div class="varmelast-partners__item">
+                    @if (link is not null && !string.IsNullOrWhiteSpace(link.Url))
+                    {
+                        <a href="@link.Url" target="@link.Target" rel="@(link.Target == "_blank" ? "noopener" : null)">
+                            @if (logo is not null)
+                            {
+                                <img src="@logo.GetCropUrl(width: 300, quality: 80)" alt="@partnerName" class="varmelast-partners__logo"/>
+                            }
+                            else
+                            {
+                                <span class="varmelast-partners__name">@partnerName</span>
+                            }
+                        </a>
+                    }
+                    else
+                    {
+                        @if (logo is not null)
+                        {
+                            <img src="@logo.GetCropUrl(width: 300, quality: 80)" alt="@partnerName" class="varmelast-partners__logo"/>
+                        }
+                        else
+                        {
+                            <span class="varmelast-partners__name">@partnerName</span>
+                        }
+                    }
+                </div>
+            }
+        </div>
+    }
+</section>

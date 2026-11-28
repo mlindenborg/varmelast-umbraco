@@ -52,7 +52,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // Every component type this bootstrapper knows about. All of them are creatable in both
     // component folders and pickable through both component pickers - the two gates are separate
     // (doc section 9, steps 3-4).
-    private static readonly string[] ComponentAliases = { "varmelastHeroComponent" };
+    //
+    // varmelastPartnerItem is deliberately absent: it is a CHILD of a varmelastPartnersComponent,
+    // not a page-level component, so it must not appear in the "Page Components" picker. It is
+    // wired in EnsurePartnersComponentTypeAsync instead.
+    private static readonly string[] ComponentAliases = { "varmelastHeroComponent", "varmelastPartnersComponent" };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
@@ -120,6 +124,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         int? homeTemplateId = await EnsureHomePageTypeAsync(siteRootType, userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
+
+        // Partners (VU-33). After homePage's Components folder types exist above, because the
+        // section and its tiles must be allowed into those folders by the ComponentAliases loop
+        // further down.
+        IContentType? partnersType = await EnsurePartnersComponentTypeAsync(userKey);
 
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
@@ -446,6 +455,122 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return created;
+    }
+
+    // The partner-tile type. A CHILD of varmelastPartnersComponent, deliberately not page-pickable:
+    // a lone tile on a page means nothing without the section heading it belongs under.
+    private async Task<IContentType?> EnsurePartnerItemTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastPartnerItem");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+        // "Link" rather than "Textstring" for the URL: the design links each tile to the partner's
+        // own site, so an editor should pick/anchor rather than free-type a URL. Umbraco ships a
+        // "Link" data type; if it is missing the property is skipped rather than invented.
+        IDataType? link = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Link", "Umbraco.MultiUrlPicker");
+
+        if (textstring is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring data type - skipping varmelastPartnerItem.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Partner", Alias = "partner" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "partnerName") { Name = "Partner Name", Mandatory = true });
+        if (mediaPicker is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, mediaPicker, "logo") { Name = "Logo", Mandatory = true });
+        }
+        if (link is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, link, "link") { Name = "Link (optional)" });
+        }
+
+        var itemType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastPartnerItem",
+            Name = "Partner (Varmelast)",
+            Icon = "icon-flag",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, itemType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastPartnerItem content type.");
+        }
+
+        return created;
+    }
+
+    // The Partners section: a heading plus a repeatable set of partner tiles.
+    //
+    // The tiles are child content nodes rather than a Block List or a repeated property - Umbraco
+    // has no "repeatable field" without one of those, and the child-node approach keeps the editing
+    // model identical to the rest of this project (an editor creates nodes under the section).
+    private async Task<IContentType?> EnsurePartnersComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastPartnersComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+
+        if (textstring is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring data type - skipping varmelastPartnersComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Partners", Alias = "partners" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+
+        IContentType? partnersType = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = "varmelastPartnersComponent",
+                Name = "Partners (Varmelast)",
+                Icon = "icon-organization",
+                AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+            },
+            userKey);
+
+        if (partnersType is null)
+        {
+            return null;
+        }
+
+        // The item type must exist before it can be allowed under the section.
+        IContentType? itemType = await EnsurePartnerItemTypeAsync(userKey);
+        if (itemType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, partnersType, itemType.Alias, userKey);
+        }
+
+        _logger.LogInformation("Created the varmelastPartnersComponent content type.");
+        return partnersType;
     }
 
     // ---------------------------------------------------------------------------------------------
