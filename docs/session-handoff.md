@@ -158,7 +158,7 @@ Umbraco 18 table names differ from older docs: `cmsContentType`, `cmsContentNu`,
 | Database | SQLite, `umbraco/Data/Umbraco.sqlite.db` (git-ignored) |
 | URLs | `https://localhost:44332/`, `http://localhost:30908/` |
 | Run | `dotnet run --project .\Varmelast.Umbraco.csproj --launch-profile "Umbraco.Web.UI"` |
-| Credentials | git-ignored `appsettings.Local.json` (admin@varmelast.local / Varmelast!2026dev) — **rotate** if that repo was ever public; never put them in the README |
+| Credentials | git-ignored `appsettings.Local.json` only — **never write a credential into any tracked file, PR body or commit message; this repo is public**. A previous version of this line held the admin password and it had to be scrubbed. If you rotate again, update `appsettings.Local.json`, not this file. |
 | Jira MCP | added globally to `~/.config/opencode/opencode.jsonc` → `https://mcp.atlassian.com/v2/mcp`. Note `/sse` and `/v1` are retired; use `/v2/mcp` |
 | Jira auth | cloudId `f17e2d12-6ebb-41da-9e93-f73f351e943d`, your accountId `5af2982d8246c72ec55b3abf` |
 | Jira gotchas | `compact` view omits `parent` and custom fields — read them with `fields: [..., "parent", "customfield_10016"]` + `view: "evidence"`. JQL reads are cheap; semantic Rovo search costs up to 10 credits |
