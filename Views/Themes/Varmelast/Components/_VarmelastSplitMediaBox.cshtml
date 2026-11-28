@@ -1,0 +1,56 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The source's split-media-box (VU-30): optional image above, then a label, heading, text and link
+    // list. Every read is defensive, so a card with blanks renders its remaining parts.
+    MediaWithCrops? image = Model.Value<MediaWithCrops>("image");
+    string? label = Model.Value<string>("label");
+    string? heading = Model.Value<string>("heading");
+    string? bodyText = Model.Value<string>("bodyText");
+    IEnumerable<Link> links = Model.Value<IEnumerable<Link>>("links") ?? Enumerable.Empty<Link>();
+
+    // The source's --secondary / --tertiary modifiers. Blank or an unknown value falls back to the
+    // default white rather than emitting a class that styles nothing.
+    string? background = Model.Value<string>("background");
+    string backgroundClass = background switch
+    {
+        "secondary" => " varmelast-split-media-box--secondary",
+        "tertiary" => " varmelast-split-media-box--tertiary",
+        _ => string.Empty,
+    };
+}
+<div class="varmelast-split-media-box@(backgroundClass)">
+    @if (image is not null)
+    {
+        <div class="varmelast-split-media-box__header">
+            <img src="@image.GetCropUrl(width: 800, quality: 80)" alt=""/>
+        </div>
+    }
+    <div class="varmelast-split-media-box__body">
+        @if (!string.IsNullOrWhiteSpace(label))
+        {
+            <small>@label</small>
+        }
+        @if (!string.IsNullOrWhiteSpace(heading))
+        {
+            <h2>@heading</h2>
+        }
+        @if (!string.IsNullOrWhiteSpace(bodyText))
+        {
+            <p>@bodyText</p>
+        }
+        @if (links.Any())
+        {
+            <ul>
+                @foreach (Link link in links)
+                {
+                    <li>
+                        <a href="@link.Url" target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
+                           rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+</div>

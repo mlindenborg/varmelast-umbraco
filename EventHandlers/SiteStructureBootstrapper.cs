@@ -56,7 +56,8 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // varmelastPartnerItem is deliberately absent: it is a CHILD of a varmelastPartnersComponent,
     // not a page-level component, so it must not appear in the "Page Components" picker. It is
     // wired in EnsurePartnersComponentTypeAsync instead.
-    private static readonly string[] ComponentAliases = { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent" };
+    private static readonly string[] ComponentAliases =
+        { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent", "varmelastSplitBoxComponent" };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
@@ -127,6 +128,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
         await EnsureKeyFiguresComponentTypeAsync(userKey);
+
+        // Split Box (VU-30). The section plus its two child box types.
+        await EnsureSplitBoxComponentTypeAsync(userKey);
 
         // Partners (VU-33). After homePage's Components folder types exist above, because the
         // section and its tiles must be allowed into those folders by the ComponentAliases loop
@@ -617,6 +621,186 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         _logger.LogInformation("Created the varmelastPartnersComponent content type.");
         return partnersType;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Split Box (VU-30)
+    // ---------------------------------------------------------------------------------------------
+
+    // The section wrapper. No properties of its own - it exists to hold child boxes, and the column
+    // count comes from how many children it has (2 -> half/half, 4 -> quarters), which is what the
+    // source's three separate HTML files actually are (see the story).
+    private async Task<IContentType?> EnsureSplitBoxComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastSplitBoxComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = "varmelastSplitBoxComponent",
+                Name = "Split Box (Varmelast)",
+                Icon = "icon-layout",
+                AllowedAsRoot = false,
+            },
+            userKey);
+
+        if (created is null)
+        {
+            return null;
+        }
+
+        IContentType? mediaBoxType = await EnsureSplitMediaBoxComponentTypeAsync(userKey);
+        if (mediaBoxType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, created, mediaBoxType.Alias, userKey);
+        }
+
+        IContentType? factBoxType = await EnsureFactBoxComponentTypeAsync(userKey);
+        if (factBoxType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, created, factBoxType.Alias, userKey);
+        }
+
+        _logger.LogInformation("Created the varmelastSplitBoxComponent content type.");
+        return created;
+    }
+
+    // The source's split-media-box: a white card with an optional image above, and a label, heading,
+    // text and link list inside. The three background variants are a dropdown, matching the source's
+    // --secondary / --tertiary modifiers.
+    private async Task<IContentType?> EnsureSplitMediaBoxComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastSplitMediaBoxComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+        IDataType? link = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Multi URL Picker", "Umbraco.MultiUrlPicker");
+
+        if (textstring is null || textarea is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Textarea data types - skipping varmelastSplitMediaBoxComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, mediaPicker ?? textstring, "image") { Name = "Image (optional - the header)" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "label") { Name = "Label (small, uppercase - optional)" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textarea, "bodyText") { Name = "Body Text" });
+        if (link is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, link, "links") { Name = "Links" });
+        }
+
+        // The source's --secondary / --tertiary modifiers, as an explicit choice rather than three
+        // near-identical content types.
+        string[] backgroundOptions = ["white", "secondary", "tertiary"];
+        IDataType? backgroundType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Split Media Box Background", "Umbraco.DropDown.Flexible",
+            backgroundOptions, multiple: false, userKey);
+
+        if (backgroundType is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, backgroundType, "background")
+                {
+                    Name = "Background",
+                });
+        }
+
+        var componentType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastSplitMediaBoxComponent",
+            Name = "Split Media Box (Varmelast)",
+            Icon = "icon-package",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, componentType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastSplitMediaBoxComponent content type.");
+        }
+
+        return created;
+    }
+
+    // The source's fact-box: a heading, a sub-heading and a link list, no card treatment.
+    private async Task<IContentType?> EnsureFactBoxComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastFactBoxComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? link = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Multi URL Picker", "Umbraco.MultiUrlPicker");
+
+        if (textstring is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring data type - skipping varmelastFactBoxComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+        // The source's h5, the line under the heading (the phone number in the live markup).
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "subheading") { Name = "Sub-heading (optional)" });
+        if (link is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, link, "links") { Name = "Links" });
+        }
+
+        var componentType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastFactBoxComponent",
+            Name = "Fact Box (Varmelast)",
+            Icon = "icon-document",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, componentType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastFactBoxComponent content type.");
+        }
+
+        return created;
     }
 
     // Key Figures (VU-32): a heading, a short intro and up to three big-number figures - the

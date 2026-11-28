@@ -1,0 +1,34 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewModel<IPublishedContent>
+@{
+    // The source's fact-box (VU-30): a heading, a sub-heading and a link list, with no card
+    // treatment of its own - the split box's grey background is the backdrop. The heading is an h2
+    // and the sub-heading an h5, which are the levels the source's markup uses for the box under
+    // the media box (h5 is also the only level _fact-box.scss styles).
+    string? heading = Model.Value<string>("heading");
+    string? subheading = Model.Value<string>("subheading");
+    IEnumerable<Link> links = Model.Value<IEnumerable<Link>>("links") ?? Enumerable.Empty<Link>();
+}
+<div class="varmelast-fact-box">
+    @if (!string.IsNullOrWhiteSpace(heading))
+    {
+        <h2>@heading</h2>
+    }
+    @if (!string.IsNullOrWhiteSpace(subheading))
+    {
+        <h5>@subheading</h5>
+    }
+    @if (links.Any())
+    {
+        <ul>
+            @foreach (Link link in links)
+            {
+                <li>
+                    <a href="@link.Url" target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
+                       rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
+                </li>
+            }
+        </ul>
+    }
+</div>

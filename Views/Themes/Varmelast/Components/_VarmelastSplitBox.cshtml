@@ -1,0 +1,22 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Renders one varmelastSplitBoxComponent node (VU-30): a section wrapper whose children are the
+    // boxes inside it. The source ships this as three separate HTML files (split-box, split-box-6-6,
+    // split-box-3-3-3-3), but they are the same component with a different child count - 2 children
+    // gives half/half, 4 gives quarters. So the column count is derived, not chosen, and an editor
+    // builds any shape by adding children.
+    //
+    // Children() is the v18 method form (scaffolding doc section 12). Each child renders through its
+    // own partial, so a new box kind is one new child type plus one map entry - never a new section.
+    var children = Model.Children().ToList();
+}
+@if (children.Count > 0)
+{
+    <section class="varmelast-split-box" data-columns="@children.Count">
+        @foreach (IPublishedContent child in children)
+        {
+            @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)
+        }
+    </section>
+}

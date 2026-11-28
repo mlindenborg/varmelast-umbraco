@@ -1,0 +1,23 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Dispatches one child of a split box to its own partial, by content-type alias. Adding a third
+    // box kind means one entry here plus its partial - the section itself never changes.
+    string alias = Model.ContentType.Alias;
+
+    string? partial = alias switch
+    {
+        "varmelastSplitMediaBoxComponent" => "Components/_VarmelastSplitMediaBox",
+        "varmelastFactBoxComponent" => "Components/_VarmelastFactBox",
+        _ => null,
+    };
+}
+@if (partial is not null)
+{
+    @await Html.PartialAsync(partial, Model)
+}
+else
+{
+    @* A kind with no partial renders nothing rather than an error - the same "missing map entry is
+       silent" rule as the theme component renderer. *@
+}
