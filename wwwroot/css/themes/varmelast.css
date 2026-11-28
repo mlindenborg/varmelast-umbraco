@@ -130,3 +130,100 @@
         padding-bottom: 20px;
     }
 }
+
+/* ---------------------------------------------------------------- partners
+   Source: components/_partners.scss (VU-33). rem-calc values converted to rem
+   (rem-calc(110 0 150 0) = 6.875rem 0 9.375rem), and Foundation's breakpoint() to
+   plain media queries (medium up = min-width 640px, medium down = max-width
+   1023px, small only = max-width 639px).
+
+   The source uses a Foundation equalizer to make the tiles equal height, and
+   `display: table` on the item with a table-cell anchor inside it to centre the
+   logo vertically. That works without JS, so it is kept rather than replaced with
+   flexbox. */
+.varmelast-partners {
+    padding: 6.875rem 0 9.375rem; /* rem-calc(110 0 150 0) */
+    background: var(--vl-white); /* $vl-partners-bg */
+}
+
+.varmelast-partners h2 {
+    margin-bottom: 4.375rem; /* rem-calc(70) */
+    font-size: 1.625rem; /* rem-calc(26) */
+    line-height: 2.275rem; /* rem-calc(36.4) */
+}
+
+@media (min-width: 640px) {
+    .varmelast-partners h2 {
+        font-size: 2.5rem; /* rem-calc(40) */
+        line-height: 3.5rem; /* rem-calc(56) */
+    }
+}
+
+/* The heading and the tiles are both constrained to the theme's content width
+   and horizontally centred, matching the source's grid-container. */
+.varmelast-partners > * {
+    max-width: 1600px; /* $vl-main-content-width */
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 30px; /* $vl-grid-container-padding */
+    padding-right: 30px;
+}
+
+.varmelast-partners__items {
+    display: grid;
+    /* The source uses `small-up-3` - three tiles per row from the small breakpoint up. */
+    grid-template-columns: repeat(3, 1fr);
+    gap: 30px; /* $veks-grid-gutters-medium */
+}
+
+.varmelast-partners__item {
+    text-align: center;
+    border: 1px solid #F4F4F4;
+    display: table;
+    width: 100%;
+    padding: 2.5rem 0; /* rem-calc(40 0) */
+}
+
+.varmelast-partners__item a {
+    display: table-cell;
+    vertical-align: middle;
+}
+
+.varmelast-partners__logo {
+    max-width: 100%;
+    height: auto;
+}
+
+/* Used when a partner has no logo - the name still needs to show. */
+.varmelast-partners__name {
+    display: inline-block;
+    padding: 1.5rem; /* keeps a tile with no logo from collapsing to the border only */
+}
+
+/* breakpoint(medium down) */
+@media (max-width: 1023px) {
+    .varmelast-partners {
+        padding: 3.75rem 0 5rem; /* rem-calc(60 0 80 0) */
+    }
+}
+
+/* breakpoint(small only) - two per row reads better than three at phone width,
+   where a third column would make each tile too narrow for a logo. */
+@media (max-width: 639px) {
+    .varmelast-partners {
+        padding: 2.5rem 0 3.75rem; /* rem-calc(40 60) */
+    }
+
+    .varmelast-partners h2 {
+        margin-bottom: 2.5rem; /* rem-calc(40) */
+    }
+
+    .varmelast-partners__items {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 20px; /* $vl-grid-margin-gutters.small */
+    }
+
+    .varmelast-partners__item {
+        padding: 0.625rem 0; /* rem-calc(10 0) */
+    }
+}
