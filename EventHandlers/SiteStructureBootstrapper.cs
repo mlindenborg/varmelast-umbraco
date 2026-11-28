@@ -56,7 +56,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // varmelastPartnerItem is deliberately absent: it is a CHILD of a varmelastPartnersComponent,
     // not a page-level component, so it must not appear in the "Page Components" picker. It is
     // wired in EnsurePartnersComponentTypeAsync instead.
-    private static readonly string[] ComponentAliases = { "varmelastHeroComponent", "varmelastPartnersComponent" };
+    private static readonly string[] ComponentAliases = { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent" };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
@@ -124,6 +124,8 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         int? homeTemplateId = await EnsureHomePageTypeAsync(siteRootType, userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
+
+        await EnsureKeyFiguresComponentTypeAsync(userKey);
 
         // Partners (VU-33). After homePage's Components folder types exist above, because the
         // section and its tiles must be allowed into those folders by the ComponentAliases loop
@@ -571,6 +573,67 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         _logger.LogInformation("Created the varmelastPartnersComponent content type.");
         return partnersType;
+    }
+
+    // Key Figures (VU-32): a heading, a short intro and up to three big-number figures - the
+    // "Nøgletal" block on the live site. The figures are fixed pairs (value + caption) rather than
+    // a Block List, because the live site has exactly three and every property here uses only data
+    // types the Hero already resolves.
+    // shortcut: fixed to three figures, switch to a Block List of an element type when a page needs
+    // a different count.
+    private const int KeyFigureCount = 3;
+
+    private async Task<IContentType?> EnsureKeyFiguresComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastKeyFiguresComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+
+        if (textstring is null || textarea is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Textarea data types - skipping varmelastKeyFiguresComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Key Figures", Alias = "keyFigures" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textarea, "introText") { Name = "Intro Text" });
+
+        for (int i = 1; i <= KeyFigureCount; i++)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, $"figure{i}Value") { Name = $"Figure {i} Value" });
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, $"figure{i}Label") { Name = $"Figure {i} Label" });
+        }
+
+        var componentType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastKeyFiguresComponent",
+            Name = "Key Figures (Varmelast)",
+            Icon = "icon-calculator",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, componentType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastKeyFiguresComponent content type.");
+        }
+
+        return created;
     }
 
     // ---------------------------------------------------------------------------------------------

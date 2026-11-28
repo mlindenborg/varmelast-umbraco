@@ -21,6 +21,7 @@
     --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
 }
 
+
 /* ---------------------------------------------------------------- hero
    Source: components/_hero.scss. Foundation's responsive-embed(widescreen)
    becomes aspect-ratio, and its breakpoint() mixin becomes plain media queries
@@ -131,6 +132,7 @@
     }
 }
 
+
 /* ---------------------------------------------------------------- partners
    Source: components/_partners.scss (VU-33). rem-calc values converted to rem
    (rem-calc(110 0 150 0) = 6.875rem 0 9.375rem), and Foundation's breakpoint() to
@@ -225,5 +227,113 @@
 
     .varmelast-partners__item {
         padding: 0.625rem 0; /* rem-calc(10 0) */
+    }
+}
+
+/* ---------------------------------------------------------------- key figures
+   Source: components/_key-figures.scss (VU-32), ported rather than approximated.
+   $vl-key-figures-background is $vl-grey-dark, so the heading and intro are WHITE on
+   the band, and each figure is a white card.
+
+   Not ported:
+   - the entrance animation (motion-ui + WOW.js + an IE10 fallback), for the same reason
+     as the hero: it hides the content until images load
+   - __item-icon, an icon slot above each figure - no icon property exists on the
+     content type and the live figures appear to be number + caption only */
+
+.varmelast-key-figures {
+    background: var(--vl-grey-dark); /* $vl-key-figures-background */
+    padding: 5.625rem 0; /* rem-calc(90 0) */
+}
+
+.varmelast-key-figures__inner {
+    max-width: 1600px; /* $vl-main-content-width */
+    margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
+}
+
+/* The source colours its h1 and h5 white; this theme uses h2 for the section heading
+   and p for the intro so the hero keeps the page's single h1. */
+.varmelast-key-figures h2 {
+    color: var(--vl-white);
+    margin-bottom: 1.25rem; /* rem-calc(20) */
+}
+
+.varmelast-key-figures__intro {
+    color: var(--vl-white);
+    font-weight: normal;
+    margin-bottom: 3.75rem; /* rem-calc(60) */
+}
+
+/* Three cards per row, matching the three fixed figure pairs. */
+.varmelast-key-figures__list {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 30px; /* $veks-grid-gutters-medium */
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* The source's __item: a white card. */
+.varmelast-key-figures__list li {
+    background: var(--vl-white);
+    text-align: center;
+    padding: 5rem 0; /* rem-calc(80 0) */
+}
+
+/* The source's __item h2. */
+.varmelast-key-figures__value {
+    display: block;
+    font-size: 5rem; /* rem-calc(80) */
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+/* The source's __item h4. */
+.varmelast-key-figures__label {
+    display: block;
+    font-weight: normal;
+    margin-top: 1rem;
+}
+
+/* breakpoint(large down) - Foundation's "large" is 1024-1199, so this is 1199px and
+   below. NOTE: the hero section uses 1023px for the same named breakpoint, which is
+   Foundation's "medium down". Worth reconciling both to one number in a follow-up. */
+@media (max-width: 1199px) {
+    .varmelast-key-figures__value {
+        font-size: 4.375rem; /* rem-calc(70) */
+    }
+}
+
+/* breakpoint(medium down) */
+@media (max-width: 1023px) {
+    .varmelast-key-figures__list li {
+        padding: 2.5rem 0 1.25rem; /* rem-calc(40 0 20 0) */
+    }
+
+    .varmelast-key-figures__value {
+        font-size: 2.5rem; /* rem-calc(40) */
+    }
+}
+
+/* breakpoint(small only) - one card per row, since three columns is too narrow for an
+   80px number. */
+@media (max-width: 639px) {
+    .varmelast-key-figures {
+        padding: 3.125rem 0; /* rem-calc(50 0) */
+    }
+
+    .varmelast-key-figures__list {
+        grid-template-columns: 1fr;
+    }
+
+    .varmelast-key-figures__list li {
+        margin-bottom: 2rem; /* $global-margin * 2 */
+        padding: 2.5rem 0 1.875rem; /* rem-calc(40 0 30 0) */
+    }
+
+    .varmelast-key-figures__value {
+        font-size: 3.75rem; /* rem-calc(60) */
     }
 }
