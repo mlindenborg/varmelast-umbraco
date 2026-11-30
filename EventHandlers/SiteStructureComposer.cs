@@ -1,6 +1,7 @@
 using Umbraco.Cms.Core.Composing;
 using Umbraco.Cms.Core.DependencyInjection;
 using Umbraco.Cms.Core.Notifications;
+using Varmelast.Umbraco.Routing;
 
 namespace Varmelast.Umbraco.EventHandlers;
 
@@ -18,9 +19,12 @@ public class SiteStructureComposer : IComposer
         builder.AddNotificationHandler<ContentPublishedNotification, PageComponentsFolderCreator>();
         builder.AddNotificationAsyncHandler<UmbracoApplicationStartedNotification, SiteStructureBootstrapper>();
 
-        // Custom 404 (VU-3): an unmatched URL lands on the site's own notFoundPage node rather than
-        // Umbraco's generic page. Ordered AFTER the bootstrapper - nothing depends on order here,
-        // but the finder needs the node to exist to be useful, and this keeps that obvious.
         builder.SetContentLastChanceFinder<NotFoundPageContentFinder>();
+
+        // The language switch (VU-6/VU-7): culture from the varmelast_dk#lang cookie, and "/"
+        // resolved to the home page. Inserted at the FRONT of the finder collection rather than
+        // registered alongside it - it has to run before Umbraco's own UrlProvider finder, which
+        // would otherwise resolve "/" to the siteRoot node and run its redirect view instead.
+        builder.ContentFinders().Insert<LanguageContentFinder>(0);
     }
 }

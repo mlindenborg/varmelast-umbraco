@@ -283,7 +283,6 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         {
             ("logo", "Logo", mediaPicker),
             ("navigationLinks", "Navigation Links", urlPicker),
-            ("languageSwitchUrl", "Language Switch URL (empty hides the link)", textstring),
             ("contactName", "Contact Name", textstring),
             ("contactAddress", "Contact Address", textarea),
             ("contactPhone", "Contact Phone", textstring),
