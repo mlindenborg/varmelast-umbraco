@@ -1,3 +1,4 @@
+@using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.PublishedContent
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
 @{
@@ -6,7 +7,10 @@
     string? heading = Model.Value<string>("heading");
     string? introText = Model.Value<string>("introText");
     var figures = Enumerable.Range(1, 3)
-        .Select(i => (Value: Model.Value<string>($"figure{i}Value"), Label: Model.Value<string>($"figure{i}Label")))
+        .Select(i => (
+            Value: Model.Value<string>($"figure{i}Value"),
+            Label: Model.Value<string>($"figure{i}Label"),
+            Icon: Model.Value<MediaWithCrops>($"figure{i}Icon")))
         .Where(f => !string.IsNullOrWhiteSpace(f.Value))
         .ToList();
 }
@@ -26,6 +30,16 @@
                 @foreach (var figure in figures)
                 {
                     <li>
+                        @* The source's __item-icon. Only emitted when an icon is set: the box is sized
+                           by a percentage padding, so an empty one would leave a permanent gap. The live
+                           site writes the raw media URL into an inline background-image, and that is
+                           reproduced here so an editor's media pick drives it - deliberately NOT a crop
+                           URL, because the icons are SVGs and there is nothing to resize. *@
+                        @if (figure.Icon is not null)
+                        {
+                            <div class="varmelast-key-figures__icon"
+                                 style="background-image: url('@figure.Icon.MediaUrl')"></div>
+                        }
                         <span class="varmelast-key-figures__value">@figure.Value</span>
                         <span class="varmelast-key-figures__label">@figure.Label</span>
                     </li>
