@@ -80,6 +80,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         "varmelastArticlePage",
 
         // The components, and the child items a section is built from.
+        "varmelastCalloutComponent",
         "varmelastHeroComponent",
         "varmelastPartnersComponent",
         "varmelastPartnerItem",
@@ -159,6 +160,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // Article page (VU-42). After homePage, because it needs the parent to allow it as a child
         // and the pickers created by the first line of this method.
         int? articleTemplateId = await EnsureArticlePageTypeAsync(userKey);
+
+        // Callout (VU-47). Registers itself into the sidebar picker, so it must run after
+        // EnsureArticlePageTypeAsync has created that picker's data type.
+        await EnsureCalloutComponentTypeAsync(userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
@@ -1308,39 +1313,48 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     {
         foreach (string pickerName in new[] { "Page Components Picker", "Global Components Picker" })
         {
-            IDataType? picker = await _dataTypeService.GetAsync(pickerName);
-            if (picker?.ConfigurationObject is not MultiNodePickerConfiguration config)
-            {
-                _logger.LogWarning(
-                    "Could not resolve {PickerName} configuration - skipping the component picker filter update for {Alias}.",
-                    pickerName, componentType.Alias);
-                continue;
-            }
+            await EnsureComponentPickableInAsync(componentType, pickerName, userKey);
+        }
+    }
 
-            List<string> filterIds = (config.Filter ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries)
-                .Select(id => id.Trim())
-                .ToList();
+    // One picker at a time, because the pickers are not interchangeable: the article's two regions
+    // each allow only what belongs in that column. The sidebar callout (VU-47) is the first
+    // component that must NOT reach the generic pair, and it registers by calling this with the
+    // sidebar picker's name instead.
+    private async Task EnsureComponentPickableInAsync(IContentType componentType, string pickerName, Guid userKey)
+    {
+        IDataType? picker = await _dataTypeService.GetAsync(pickerName);
+        if (picker?.ConfigurationObject is not MultiNodePickerConfiguration config)
+        {
+            _logger.LogWarning(
+                "Could not resolve {PickerName} configuration - skipping the component picker filter update for {Alias}.",
+                pickerName, componentType.Alias);
+            return;
+        }
 
-            string componentKey = componentType.Key.ToString();
-            if (filterIds.Any(id => id.Equals(componentKey, StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
+        List<string> filterIds = (config.Filter ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(id => id.Trim())
+            .ToList();
 
-            filterIds.Add(componentKey);
-            config.Filter = string.Join(",", filterIds);
+        string componentKey = componentType.Key.ToString();
+        if (filterIds.Any(id => id.Equals(componentKey, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
 
-            // ConfigurationObject is get-only on IDataType - configuration is persisted through
-            // ConfigurationData (the raw dictionary form).
-            IConfigurationEditor configurationEditor = picker.Editor!.GetConfigurationEditor();
-            picker.ConfigurationData = configurationEditor.FromConfigurationObject(config, _configurationEditorJsonSerializer);
+        filterIds.Add(componentKey);
+        config.Filter = string.Join(",", filterIds);
 
-            Attempt<IDataType, DataTypeOperationStatus> updateAttempt = await _dataTypeService.UpdateAsync(picker, userKey);
-            if (!updateAttempt.Success)
-            {
-                _logger.LogWarning("Failed to add {Alias} to {PickerName}'s filter: {Status}", componentType.Alias, pickerName, updateAttempt.Status);
-            }
+        // ConfigurationObject is get-only on IDataType - configuration is persisted through
+        // ConfigurationData (the raw dictionary form).
+        IConfigurationEditor configurationEditor = picker.Editor!.GetConfigurationEditor();
+        picker.ConfigurationData = configurationEditor.FromConfigurationObject(config, _configurationEditorJsonSerializer);
+
+        Attempt<IDataType, DataTypeOperationStatus> updateAttempt = await _dataTypeService.UpdateAsync(picker, userKey);
+        if (!updateAttempt.Success)
+        {
+            _logger.LogWarning("Failed to add {Alias} to {PickerName}'s filter: {Status}", componentType.Alias, pickerName, updateAttempt.Status);
         }
     }
 
@@ -1698,6 +1712,105 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             _contentTypeService, _shortStringHelper, _logger, articleType,
             "components", "sidebarComponents", "Sidebar Components", articleSidebarPicker, userKey,
             groupName: "Components", createGroupIfMissing: true);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Callout (VU-47)
+    // ---------------------------------------------------------------------------------------------
+
+    // The article page's callout: the coloured box in the right column, with an optional picture
+    // above it. Four of them stack there on the live page, in all three colour variants, so the
+    // colour is a dropdown rather than three near-identical types (the same decision
+    // EnsureSplitMediaBoxComponentTypeAsync documents for its background).
+    //
+    // Registered into the SIDEBAR picker only, and deliberately absent from ComponentAliases: the
+    // callout only ever belongs in the article's right column, and the loop above makes whatever it
+    // lists pickable in the generic Page/Global pickers too - which would put a callout on the home
+    // page's Components tab, where the live site has none.
+    private async Task<IContentType?> EnsureCalloutComponentTypeAsync(Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        if (textstring is null || richText is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Rich Text data types - skipping the callout component.");
+            return null;
+        }
+
+        // The source's three colour variants, as the class suffixes the compiled CSS selects on:
+        // article__callout--{variant} and article__callout--{variant}--varmelast_dk, where
+        // --varmelast_dk is the Sitecore site name the stylesheet was built under.
+        IDataType? variantType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Callout Variant", "Umbraco.DropDown.Flexible",
+            ["primary", "secondary", "tertiary"], multiple: false, userKey);
+
+        if (variantType is null)
+        {
+            _logger.LogWarning("Could not resolve the Callout Variant data type - skipping the callout component.");
+            return null;
+        }
+
+        IContentType? existing = _contentTypeService.Get("varmelastCalloutComponent");
+        if (existing is null)
+        {
+            // The shipped Media Picker already restricts the editor to a single selection; see the
+            // same shortcut note on the article page's headerImage.
+            IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, variantType, "variant") { Name = "Variant" });
+            if (mediaPicker is not null)
+            {
+                propertyGroup.PropertyTypes!.Add(
+                    new PropertyType(_shortStringHelper, mediaPicker, "image") { Name = "Image (optional)" });
+            }
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading" });
+            // Rich text, and rendered UNWRAPPED: on the live page callouts 1 and 4 have no <p> around
+            // their text and callouts 2 and 3 do, which is exactly what the editor typed. A
+            // textarea here would flatten that into one line, and a wrapper in the partial would
+            // invent a <p> the source does not have.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, richText, "text") { Name = "Text" });
+
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = "varmelastCalloutComponent",
+                    Name = "Callout (Varmelast)",
+                    // An icon this project already ships on another type, rather than a name taken on
+                    // trust: an unrecognised one falls back to Umbraco's generic document glyph.
+                    Icon = "icon-document",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the varmelastCalloutComponent content type.");
+        }
+
+        // Creatable in both component folders, pickable in the sidebar picker. Outside the create
+        // block for the reason EnsureSplitBoxComponentTypeAsync documents: an install whose type
+        // already exists must still be made pickable, or a component that lost its way into the
+        // picker filter can never be picked again.
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastCalloutComponent", PageComponentsFolderAlias, userKey);
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastCalloutComponent", GlobalComponentsFolderAlias, userKey);
+        await EnsureComponentPickableInAsync(existing, ArticleSidebarPickerName, userKey);
+
+        return existing;
     }
 
     // The notFoundPage type, its template, and the allow-list entry on homePage. Type and node are
