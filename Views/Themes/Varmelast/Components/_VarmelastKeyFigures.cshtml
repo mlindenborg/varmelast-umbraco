@@ -1,5 +1,6 @@
 @using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
 @{
     // Renders one varmelastKeyFiguresComponent node (SiteStructureBootstrapper.EnsureKeyFiguresComponentTypeAsync,
@@ -38,7 +39,7 @@
                         @if (figure.Icon is not null)
                         {
                             <div class="varmelast-key-figures__icon"
-                                 style="background-image: url('@figure.Icon.MediaUrl')"></div>
+                                 style="background-image: url('@figure.Icon.Url()')"></div>
                         }
                         <span class="varmelast-key-figures__value">@figure.Value</span>
                         <span class="varmelast-key-figures__label">@figure.Label</span>
