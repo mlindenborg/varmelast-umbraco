@@ -616,7 +616,7 @@ body > main {
    Sources: components/_split-box.scss, _split-media-box.scss, _fact-box.scss, and the
    arrow-unordered-list mixin from abstracts/mixins/_index.scss. Ported. The source's Foundation
    grid classes are replaced with plain CSS, rem-calc(n) becomes n/16 rem, and breakpoint() becomes
-   plain media queries (small only 639px, medium only 640-1023px).
+   plain media queries (small only 759px, medium only 760-1023px).
 
    The column count is derived from the child count via data-columns, so 2 children give half/half
    and 4 give quarters - the source's three separate HTML files are that one component.
@@ -634,36 +634,43 @@ body > main {
    repeated here: the grid's gap already supplies them, so re-adding them would double the row
    spacing. The source needed them because Foundation's grid has no row gap. */
 
+/* The grey band spans the viewport; __inner is the source's grid-container that caps the content. */
 .varmelast-split-box {
     background: var(--vl-split-box-background);
-    padding: 4.6875rem 30px 0; /* rem-calc(75 0 0 0) + $vl-grid-container-padding */
+    padding: 4.6875rem 0 0; /* rem-calc(75 0 0 0) */
+}
 
+.varmelast-split-box__inner {
     display: grid;
     gap: 30px;
     max-width: 1600px; /* $vl-main-content-width */
     margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
 }
 
-.varmelast-split-box[data-columns="2"] {
+.varmelast-split-box__inner[data-columns="2"] {
     grid-template-columns: repeat(2, 1fr);
 }
 
-.varmelast-split-box[data-columns="4"] {
+.varmelast-split-box__inner[data-columns="4"] {
     grid-template-columns: repeat(4, 1fr);
 }
 
 /* breakpoint(medium only) */
-@media (min-width: 640px) and (max-width: 1023px) {
+@media (min-width: 760px) and (max-width: 1023px) {
     .varmelast-split-box {
-        padding: 3.75rem 30px 0; /* rem-calc(60 0 0 0) */
+        padding: 3.75rem 0 0; /* rem-calc(60 0 0 0) */
     }
 }
 
 /* breakpoint(small only) - one box per row, which is what stacks the columns */
-@media (max-width: 639px) {
+@media (max-width: 759px) {
     .varmelast-split-box {
+        padding: 2.5rem 0 1.875rem; /* rem-calc(40 0 30 0) */
+    }
+
+    .varmelast-split-box__inner {
         grid-template-columns: 1fr;
-        padding: 2.5rem 30px 1.875rem; /* rem-calc(40 0 30 0) */
     }
 }
 
@@ -708,12 +715,12 @@ body > main {
 }
 
 /* The source's .split-box--quarter & override: tighter type inside a 4-up row */
-.varmelast-split-box[data-columns="4"] .varmelast-split-media-box__body h2 {
+.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body h2 {
     font-size: 1.125rem; /* rem-calc(18) */
     margin-bottom: 0.9375rem; /* rem-calc(15) */
 }
 
-.varmelast-split-box[data-columns="4"] .varmelast-split-media-box__body p {
+.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body p {
     margin-bottom: 0.625rem; /* rem-calc(10) */
     font-size: 0.875rem; /* rem-calc(14) */
 }
@@ -761,7 +768,7 @@ body > main {
 }
 
 /* breakpoint(small only) */
-@media (max-width: 639px) {
+@media (max-width: 759px) {
     .varmelast-fact-box {
         margin-bottom: 3.125rem; /* rem-calc(50) */
     }

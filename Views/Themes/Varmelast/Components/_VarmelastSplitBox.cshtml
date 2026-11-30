@@ -9,14 +9,19 @@
     //
     // Children() is the v18 method form (scaffolding doc section 12). Each child renders through its
     // own partial, so a new box kind is one new child type plus one map entry - never a new section.
+    //
+    // The __inner div is the source's grid-container: the grey band spans the full viewport while the
+    // content inside it is capped at $vl-main-content-width. Same split as key figures.
     var children = Model.Children().ToList();
 }
 @if (children.Count > 0)
 {
-    <section class="varmelast-split-box" data-columns="@children.Count">
-        @foreach (IPublishedContent child in children)
-        {
-            @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)
-        }
+    <section class="varmelast-split-box">
+        <div class="varmelast-split-box__inner" data-columns="@children.Count">
+            @foreach (IPublishedContent child in children)
+            {
+                @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)
+            }
+        </div>
     </section>
 }
