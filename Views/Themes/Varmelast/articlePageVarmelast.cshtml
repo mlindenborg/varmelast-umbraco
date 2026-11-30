@@ -1,0 +1,36 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    // The one template varmelastArticlePage uses in this theme.
+    //
+    // Two component regions rather than homePage's one flat list, because the live article page
+    // has components in two separate columns and a single list cannot say which column a picked
+    // component belongs to. Each region is rendered through its own renderer call, in the order
+    // the editor picked it - the same one alias -> partial map the home page uses (doc section 4).
+    //
+    // The three-column grid that positions these regions, and the article's header/media/body
+    // markup, are VU-43. This is the structure only: the renderer calls have to exist before any
+    // component story can land something in them.
+    Layout = "~/Views/Themes/Varmelast/_VarmelastLayout.cshtml";
+
+    string heading = Model.Value<string>("heading");
+    if (string.IsNullOrWhiteSpace(heading))
+    {
+        heading = Model.Name;
+    }
+
+    IEnumerable<IPublishedContent> mainComponents =
+        Model.Value<IEnumerable<IPublishedContent>>("mainComponents") ?? Enumerable.Empty<IPublishedContent>();
+
+    IEnumerable<IPublishedContent> sidebarComponents =
+        Model.Value<IEnumerable<IPublishedContent>>("sidebarComponents") ?? Enumerable.Empty<IPublishedContent>();
+}
+
+@* The article's own title. .article__title is the live page's class on it. *@
+<h1 class="article__title">@heading</h1>
+
+@* Centre column, below the body. Empty until the component stories register into the main picker. *@
+@await Html.PartialAsync("Components/_VarmelastComponentRenderer", mainComponents)
+
+@* Right column, below the share links. *@
+@await Html.PartialAsync("Components/_VarmelastComponentRenderer", sidebarComponents)
