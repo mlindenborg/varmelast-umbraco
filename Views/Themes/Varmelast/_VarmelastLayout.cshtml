@@ -64,13 +64,14 @@
     // shared with the footer (VU-36). Every value is optional: a blank one simply leaves its part out.
     MediaWithCrops? logo = siteRoot?.Value<MediaWithCrops>("logo");
     IEnumerable<Link> navigationLinks = siteRoot?.Value<IEnumerable<Link>>("navigationLinks") ?? Enumerable.Empty<Link>();
-    // The live site's language switch: EN/DA links that write the varmelast_dk#lang cookie and come
-    // straight back. Both are always shown, so the switch is a choice rather than a one-way door;
-    // the current one carries the "current" marker the nav links already use. The cookie is read
-    // here only to decide which of the two is current - the culture itself is resolved by
+    // The live site's language switch: ONE link, to the language you are not currently reading. It
+    // writes the varmelast_dk#lang cookie and comes straight back. The cookie is read here only to
+    // decide which of the two is the OTHER one - the culture itself is resolved by
     // LanguageContentFinder from the same cookie.
     string currentLanguage = LanguageCookie.ToCode(
         LanguageCookie.ToCulture(Context.Request.Cookies[LanguageCookie.Name]));
+    string switchLanguageCode = currentLanguage == "en" ? "da" : "en";
+    string switchLanguageLabel = switchLanguageCode == "en" ? "EN" : "DA";
 
     string? contactName = siteRoot?.Value<string>("contactName");
     string[] addressLines = (siteRoot?.Value<string>("contactAddress") ?? string.Empty)
@@ -202,15 +203,16 @@
                                rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
                         </li>
                     }
-                    @* A plain link cannot write a cookie, so each goes through the language controller, which writes
-                       it and redirects back. returnUrl keeps the visitor on the page they were reading. *@
+                    @* The live markup carries ONE language link: the one you can switch TO, not the one you are
+                       reading. Default is Danish, so a fresh visitor sees only EN; once they have switched,
+                       only DA. Showing both would offer a switch to the language already being served.
+
+                       A plain link cannot write a cookie, so it goes through the language controller,
+                       which writes the cookie and redirects back. returnUrl keeps the visitor on the page
+                       they were reading. *@
                     <li class="varmelast-header__lang">
-                        <a href="/language/en?returnUrl=@Uri.EscapeDataString(Context.Request.Path)" lang="en" hreflang="en"
-                           class="@(currentLanguage == "en" ? "current" : null)">EN</a>
-                    </li>
-                    <li class="varmelast-header__lang">
-                        <a href="/language/da?returnUrl=@Uri.EscapeDataString(Context.Request.Path)" lang="da" hreflang="da"
-                           class="@(currentLanguage == "da" ? "current" : null)">DA</a>
+                        <a href="/language/@switchLanguageCode?returnUrl=@Uri.EscapeDataString(Context.Request.Path)"
+                           lang="@switchLanguageCode" hreflang="@switchLanguageCode">@switchLanguageLabel</a>
                     </li>
                 </ul>
 
