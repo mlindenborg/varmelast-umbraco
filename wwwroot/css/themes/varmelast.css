@@ -28,6 +28,9 @@
     --vl-grid-container: 1370px; /* $global-width = rem-calc(1370) - Foundation's .grid-container */
     --vl-grid-container-padding: 30px; /* $vl-grid-container-padding */
     --vl-home-page-bg: #F5F5F5; /* $vl-home-page-bg = $vl-grey-light */
+    --vl-black: #000000; /* Foundation's $black, used by the base layer's body colour */
+    --vl-anchor-color: #0085D2; /* $anchor-color */
+    --vl-anchor-color-hover: #0072B5; /* $anchor-color-hover */
 
     /* hero */
     --vl-header-bg: var(--vl-white); /* $vl-header-bg */
@@ -67,8 +70,86 @@
     }
 }
 
+/* ---------------------------------------------------------------- base layer
+   Sources: the compiled normalize.css + Foundation "global" typography in the live stylesheet,
+   cross-checked against _settings.scss ($header-styles, $body-font-family, $anchor-color). Ported.
+
+   The previous theme had no base layer at all, so every element fell back to the browser's own
+   defaults: unstyled margins, 1.5em headings, box-sizing: content-box, and the system font instead
+   of Fira Sans. That is the largest single visual difference from the live site, and it is what the
+   theme was missing rather than any one component's rules.
+
+   Component rules deliberately override parts of this (a heading's own margin-bottom, a list's own
+   bullets) exactly as the source's component SCSS overrides Foundation's. */
+
+html {
+    /* Foundation's border-box reset, which is why every component can set a width and a padding
+       without the two fighting. */
+    box-sizing: border-box;
+    font-size: 1rem;
+    line-height: 1.15;
+    -webkit-text-size-adjust: 100%;
+}
+
+*,
+::before,
+::after {
+    box-sizing: inherit;
+}
+
 body {
+    margin: 0;
+    padding: 0;
+    background: var(--vl-white);
     font-family: var(--vl-font-family);
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--vl-black);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* Foundation's $header-styles, mobile-first. A component that sets its own size or margin wins,
+   because these are only the defaults. */
+h1, h2, h3, h4, h5, h6 {
+    line-height: 1.4;
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+}
+
+h1 { font-size: 1.625rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.1875rem; }
+h4 { font-size: 1.125rem; }
+h5 { font-size: 1.0625rem; }
+h6 { font-size: 1rem; }
+
+/* breakpoint(medium up) - the source's desktop heading scale. 47.5em is 760px, this project's
+   medium. */
+@media (min-width: 760px) {
+    h1 { font-size: 2.5rem; }
+    h2 { font-size: 1.875rem; }
+    h3 { font-size: 1.375rem; }
+    h4 { font-size: 1.25rem; }
+    h5 { font-size: 1.125rem; }
+    h6 { font-size: 1rem; }
+}
+
+/* Foundation's anchor styles. $anchor-color, from _settings.scss. */
+a {
+    line-height: inherit;
+    color: var(--vl-anchor-color);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a:hover,
+a:focus {
+    color: var(--vl-anchor-color-hover);
+}
+
+a img {
+    border: 0;
 }
 
 /* The source's body.home background. Only the home page carries the class. */
