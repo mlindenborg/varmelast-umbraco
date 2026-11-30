@@ -1,16 +1,17 @@
+@using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.PublishedContent
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     // The one template varmelastArticlePage uses in this theme.
     //
-    // Two component regions rather than homePage's one flat list, because the live article page
-    // has components in two separate columns and a single list cannot say which column a picked
-    // component belongs to. Each region is rendered through its own renderer call, in the order
-    // the editor picked it - the same one alias -> partial map the home page uses (doc section 4).
+    // The three-column grid: the live page runs breadcrumbs full width above the row, then a
+    // large-3 / large-6 / large-3 row holding section navigation, the article itself, and the share
+    // links + sidebar callouts. data-equalizer on the row and data-equalizer-watch on the header and
+    // share blocks are what make Foundation give them equal heights - they must survive.
     //
-    // The three-column grid that positions these regions, and the article's header/media/body
-    // markup, are VU-43. This is the structure only: the renderer calls have to exist before any
-    // component story can land something in them.
+    // The left column (section navigation, VU-44), the breadcrumb row (VU-45) and the right column's
+    // share links (VU-46) and callouts (VU-47+) are their own stories. The cells are here so the grid
+    // is the right shape for them to land in, and because the equalizer needs the row to exist.
     Layout = "~/Views/Themes/Varmelast/_VarmelastLayout.cshtml";
 
     string heading = Model.Value<string>("heading");
@@ -19,18 +20,71 @@
         heading = Model.Name;
     }
 
+    string? intro = Model.Value<string>("intro");
+    MediaWithCrops? headerImage = Model.Value<MediaWithCrops>("headerImage");
+
+    // The editor's rich text is emitted exactly as stored: the article body carries inline styles,
+    // <sub>, &nbsp; and <br /> the live page depends on, and re-encoding any of them would change
+    // the page.
+    string? bodyHtml = Model.Value<string>("body");
+
     IEnumerable<IPublishedContent> mainComponents =
         Model.Value<IEnumerable<IPublishedContent>>("mainComponents") ?? Enumerable.Empty<IPublishedContent>();
 
     IEnumerable<IPublishedContent> sidebarComponents =
         Model.Value<IEnumerable<IPublishedContent>>("sidebarComponents") ?? Enumerable.Empty<IPublishedContent>();
+
+    // The live page's accessibility service menu. It is an empty div the app script fills in; the
+    // URL stays a constant until a product owner asks for it to be a site setting.
+    const string ServiceMenuUrl = "https://www.adgangforalle.dk/";
+
+    // The source's header-image crop, 770 x 308, with the attributes it carries.
+    const int HeaderImageWidth = 770;
+    const int HeaderImageHeight = 308;
 }
 
-@* The article's own title. .article__title is the live page's class on it. *@
-<h1 class="article__title">@heading</h1>
+<article class="article">
+    <div class="grid-container">
+        @* The breadcrumb row is VU-45 - a partial rendered here, full width above the three
+           columns and hidden below the large breakpoint. *@
 
-@* Centre column, below the body. Empty until the component stories register into the main picker. *@
-@await Html.PartialAsync("Components/_VarmelastComponentRenderer", mainComponents)
+        <div class="grid-x grid-padding-x align-center" data-equalizer>
+            <div class="large-3 cell">
+                @* Section navigation: VU-44. *@
+            </div>
+            <div class="large-6 cell">
+                <div class="article__header" data-equalizer-watch>
+                    <h1 class="article__title">@heading</h1>
+                    @if (!string.IsNullOrWhiteSpace(intro))
+                    {
+                        <p class="article__intro">@intro</p>
+                    }
+                    <div data-link="@ServiceMenuUrl" class="service-menu-container"></div>
+                </div>
 
-@* Right column, below the share links. *@
-@await Html.PartialAsync("Components/_VarmelastComponentRenderer", sidebarComponents)
+                @* The header image. The wrapper renders only when an image is actually set, so a
+                   page without one does not emit an empty styled div. *@
+                @if (headerImage is not null)
+                {
+                    <div class="article__media">
+                        <img src="@headerImage.GetCropUrl(width: HeaderImageWidth, height: HeaderImageHeight)"
+                             alt="@(headerImage.Value<string>("altText") ?? string.Empty)"
+                             width="@HeaderImageWidth" height="@HeaderImageHeight"/>
+                    </div>
+                }
+
+                <div class="article__body">
+                    @Html.Raw(bodyHtml)
+                </div>
+
+                @* The centre column's component region, below the body. The second, empty
+                   article__body in the source is the text-block component (VU-49). *@
+                @await Html.PartialAsync("Components/_VarmelastComponentRenderer", mainComponents)
+            </div>
+            <div class="large-3 cell">
+                @* Share links, then the sidebar callout region. *@
+                @await Html.PartialAsync("Components/_VarmelastComponentRenderer", sidebarComponents)
+            </div>
+        </div>
+    </div>
+</article>
