@@ -1,0 +1,35 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's fact box (VU-48): a small label, a heading and a short paragraph, below the
+    // body in the centre column. Picked through the article's Main Components picker and rendered in
+    // picked order, like every other component in that region.
+    //
+    // Its own partial, not _VarmelastFactBox.cshtml: that one is VU-30's split-box child, a different
+    // design under a different parent.
+    string? label = Model.Value<string>("label");
+    string? heading = Model.Value<string>("heading");
+
+    // The editor's rich text, output unchanged - the sample is one <p> carrying <strong> and a
+    // trailing &nbsp;.
+    string? text = Model.Value<string>("text");
+
+    // Nothing when both the heading and the text are empty: a fact box exists for its numbers, and
+    // an empty one is a stray bordered block. A label alone does not count - it is decoration on the
+    // heading, not content of its own.
+    bool hasContent = !string.IsNullOrWhiteSpace(heading) || !string.IsNullOrWhiteSpace(text);
+}
+@if (hasContent)
+{
+    <div class="article__fakta">
+        @if (!string.IsNullOrWhiteSpace(label))
+        {
+            <small>@label</small>
+        }
+        @if (!string.IsNullOrWhiteSpace(heading))
+        {
+            <h3>@heading</h3>
+        }
+        @Html.Raw(text)
+    </div>
+}
