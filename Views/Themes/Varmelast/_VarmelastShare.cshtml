@@ -1,0 +1,27 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's share links (VU-46): a Print link and an Email link, at the top of the
+    // right column. Page chrome, not a component an editor picks - which is why it lives beside the
+    // layout rather than in Components/.
+    //
+    // Always shown on articles: the live page has no editor toggle for either link.
+
+    // The mailto body is the page's absolute canonical URL - the same value the head's canonical tag
+    // carries, resolved the same way so the two cannot drift. Read here rather than shared through
+    // the layout because this partial renders inside the body, after the head is closed.
+    string? canonicalUrl = Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(
+        Context.Request,
+        Model.Url(),
+        Varmelast.Umbraco.Models.ThemeChrome.ApplicationUrl(Context.RequestServices));
+}
+
+@* data-equalizer-watch matches this block's height to the article header block, which is what the
+   live page's equalizer does with it. *@
+<div class="article__share" data-equalizer-watch>
+    @* The javascript: href only works while no Content Security Policy forbids it, and the site has
+       none today. If one is added later, this link has to move to a script handler that calls
+       window.print(). Kept identical for now - improving it is a follow-up. *@
+    <a href="javascript:window.print();" class="print">Print</a>
+    <a href="mailto:?body=@canonicalUrl" class="email">Email</a>
+</div>

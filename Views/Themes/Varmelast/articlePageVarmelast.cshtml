@@ -85,7 +85,9 @@
                 @await Html.PartialAsync("Components/_VarmelastComponentRenderer", mainComponents)
             </div>
             <div class="large-3 cell">
-                @* Share links, then the sidebar callout region. *@
+                @* Share links (VU-46) as the first thing in the right column, then the sidebar
+                   component region. *@
+                @await Html.PartialAsync("_VarmelastShare", Model)
                 @await Html.PartialAsync("Components/_VarmelastComponentRenderer", sidebarComponents)
             </div>
         </div>
