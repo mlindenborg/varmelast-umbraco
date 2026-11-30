@@ -1533,6 +1533,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // and same caveat as homePage: only ever replaces the bare "{alias}" stub an editor has not
         // chosen against, never an editor's own default. Without it a newly created article keeps
         // Umbraco's per-alias stub template, which has no view and renders nothing.
+        // Re-heal the property set on every boot (doc section 7). Without this, a property
+        // added to the recipe after an install already created the type is missing forever - which
+        // is exactly what happened to headerImage on the author's machine, where the type predates
+        // it.
+        await EnsureArticlePropertiesAsync(articleType, userKey);
+
         if (articleTemplateId.HasValue && ThemeExists(ThemeFolder))
         {
             IContentType freshArticle = _contentTypeService.Get(ArticlePageAlias) ?? articleType;
@@ -1576,6 +1582,52 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return articleTemplateId;
+    }
+
+    // Ensures the article's Article-tab properties exist, self-healing (doc section 7).
+    // Each call is a no-op once the property is there, so this runs on every boot.
+    private async Task EnsureArticlePropertiesAsync(IContentType articleType, Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        // Same shipped picker as the creation path above; see the shortcut note there.
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+        IDataType? articleMainPicker = await _dataTypeService.GetAsync(ArticleMainPickerName);
+        IDataType? articleSidebarPicker = await _dataTypeService.GetAsync(ArticleSidebarPickerName);
+
+        (string Alias, string Name, IDataType? Type)[] articleProperties =
+        {
+            ("heading", "Heading", textstring),
+            ("intro", "Intro", textarea),
+            ("body", "Body", richText),
+            ("headerImage", "Header Image", mediaPicker),
+        };
+
+        // The group is re-resolved inside each call, because an earlier save in this same loop
+        // replaces the in-memory copy (the same stale-snapshot guard the meta pass documents).
+        foreach ((string alias, string name, IDataType? type) in articleProperties)
+        {
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, articleType,
+                "article", alias, name, type, userKey,
+                groupName: "Article", createGroupIfMissing: true);
+        }
+
+        await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+            _contentTypeService, _shortStringHelper, _logger, articleType,
+            "components", "mainComponents", "Main Components", articleMainPicker, userKey,
+            groupName: "Components", createGroupIfMissing: true);
+
+        await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+            _contentTypeService, _shortStringHelper, _logger, articleType,
+            "components", "sidebarComponents", "Sidebar Components", articleSidebarPicker, userKey,
+            groupName: "Components", createGroupIfMissing: true);
     }
 
     // The notFoundPage type, its template, and the allow-list entry on homePage. Type and node are
