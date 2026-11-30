@@ -1,0 +1,53 @@
+{
+  "//": "VU-50: every image the reference article page links to, at its Sitecore path, mapped to the Umbraco media item that now holds it. The sitecorePath is what Routing/SitecoreMediaRedirect matches and the media tree now holds, so the two agree by construction. umbracoKey and umbracoUrl are the record of the import, and are install-specific: a fresh clone generates its own keys, which is why the redirect resolves by path and not by key.",
+  "sitecorePrefix": "/-/media/",
+  "umbracoPrefix": "/media/",
+  "images": [
+    {
+      "sitecorePath": "/-/media/varmelast/fotos/ctr/ubaaden-web.jpg",
+      "sitecoreParameters": "h=308&iar=0&w=770&hash=…",
+      "usedAs": "Article header image",
+      "umbracoKey": "27521962-d397-4689-9dc3-6b92718e943f",
+      "umbracoPath": "varmelast/fotos/ctr",
+      "umbracoItemName": "Ubaaden Web",
+      "imported": true
+    },
+    {
+      "sitecorePath": "/-/media/varmelast/fotos/ny-grafik-2025/oversigtskort.png",
+      "sitecoreParameters": "none",
+      "usedAs": "Inline image in the article body",
+      "umbracoKey": null,
+      "umbracoPath": "varmelast/fotos/ny-grafik-2025",
+      "umbracoItemName": null,
+      "imported": false
+    },
+    {
+      "sitecorePath": "/-/media/varmelast/fotos/avv-turbine-web.jpg",
+      "sitecoreParameters": "h=592&iar=0&w=800&hash=…",
+      "usedAs": "Callout 1 image (tertiary)",
+      "umbracoKey": null,
+      "umbracoPath": "varmelast/fotos",
+      "umbracoItemName": null,
+      "imported": false
+    },
+    {
+      "sitecorePath": "/-/media/veks/images/articlepage/aarsrapport-2014/traepillenaer-i-luft.jpg",
+      "sitecoreParameters": "h=309&iar=0&w=770&hash=…",
+      "usedAs": "Callout 2 image (primary)",
+      "umbracoKey": null,
+      "umbracoPath": "veks/images/articlepage/aarsrapport-2014",
+      "umbracoItemName": null,
+      "imported": false
+    },
+    {
+      "sitecorePath": "/-/media/veks/images/articlepage/aarsberetning-2017/veks-aarsberetning-2017-driftscentral.jpg",
+      "sitecoreParameters": "h=309&iar=0&w=770&hash=…",
+      "usedAs": "Callout 3 image (secondary)",
+      "umbracoKey": null,
+      "umbracoPath": "veks/images/articlepage/aarsberetning-2017",
+      "umbracoItemName": null,
+      "imported": false
+    }
+  ],
+  "//notImported": "Four of the five are not in the dev database's library, because the binaries are not in the repo - the media library holds its files in the database, and no media binaries were committed. Their folders are created by SiteStructureBootstrapper.EnsureSiteMediaStructureAsync and the redirect resolves them the moment the files are imported; until then a request to those paths falls through to the site's 404. The header image (the first row) is in the library and is the one the acceptance criteria can be exercised against end to end."
+}
