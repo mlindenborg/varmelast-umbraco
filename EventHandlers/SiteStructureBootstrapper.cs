@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
@@ -57,7 +57,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // not a page-level component, so it must not appear in the "Page Components" picker. It is
     // wired in EnsurePartnersComponentTypeAsync instead.
     private static readonly string[] ComponentAliases =
-        { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent", "varmelastSplitBoxComponent" };
+        { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent", "varmelastSplitBoxComponent", "varmelastSplitTextBoxComponent" };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
@@ -131,6 +131,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         // Split Box (VU-30). The section plus its two child box types.
         await EnsureSplitBoxComponentTypeAsync(userKey);
+
+        // Split Text Box (VU-31).
+        await EnsureSplitTextBoxComponentTypeAsync(userKey);
 
         // Partners (VU-33). After homePage's Components folder types exist above, because the
         // section and its tiles must be allowed into those folders by the ComponentAliases loop
@@ -818,6 +821,102 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         if (created is not null)
         {
             _logger.LogInformation("Created the varmelastFactBoxComponent content type.");
+        }
+
+        return created;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Split Text Box (VU-31)
+    // ---------------------------------------------------------------------------------------------
+
+    // The source's split-text-box: a white text card beside an image. The source ships two files,
+    // split-text-box.html (image left) and split-text-box--padding-bottom.html (text left, plus the
+    // padding modifier). Both put the image first at small, so the only real axis is which side the
+    // text sits on above the small breakpoint - which is the dropdown, not two content types.
+    private async Task<IContentType?> EnsureSplitTextBoxComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastSplitTextBoxComponent");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+        IDataType? link = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Multi URL Picker", "Umbraco.MultiUrlPicker");
+
+        if (textstring is null || textarea is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Textarea data types - skipping varmelastSplitTextBoxComponent.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        // The source's <small>, uppercase.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "label") { Name = "Label (small, uppercase - optional)" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textarea, "bodyText") { Name = "Body Text" });
+        if (link is not null)
+        {
+            // The source's read-more link, one of them rather than a list.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, link, "link") { Name = "Link (read more)" });
+        }
+
+        // The image is used twice: as the cell's cover background above the small breakpoint, and as
+        // a plain <img> below it, where the source kills the background and shows the same picture.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, mediaPicker ?? textstring, "image") { Name = "Image" });
+
+        // The source's --padding-bottom modifier, used by split-text-box--padding-bottom.html.
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+        if (trueFalse is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, trueFalse, "addBottomPadding") { Name = "Add bottom padding" });
+        }
+
+        // Which side the text sits on. The image always comes first at small in both source files,
+        // so this only applies above it, and blank falls back to image-left (split-text-box.html).
+        IDataType? textSideType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Split Text Box Text Side", "Umbraco.DropDown.Flexible",
+            ["image-left", "text-left"], multiple: false, userKey);
+
+        if (textSideType is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textSideType, "textSide")
+                {
+                    Name = "Text side",
+                });
+        }
+
+        var componentType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastSplitTextBoxComponent",
+            Name = "Split Text Box (Varmelast)",
+            Icon = "icon-document",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, componentType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastSplitTextBoxComponent content type.");
         }
 
         return created;

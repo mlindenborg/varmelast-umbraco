@@ -47,6 +47,7 @@
 
     /* split box (VU-30) */
     --vl-split-box-background: #F5F5F5; /* $vl-split-box-background = $vl-grey-light */
+    --vl-split-box-text-background: #F5F5F5; /* $vl-split-box-text-background = $vl-grey-light */
     --vl-smb-bg: #ffffff; /* $vl-smb-bg = $vl-white */
     --vl-smb-bg-secondary: var(--vl-green-light); /* $vl-smb-bg-secondary = $vl-green-light */
     --vl-smb-bg-tertiary: var(--vl-blue-light); /* $vl-smb-bg-tertiary = $vl-blue-light */
@@ -931,5 +932,179 @@ body.home {
 @media (max-width: 759px) {
     .varmelast-split-media-box__footer {
         position: static;
+    }
+}
+
+/* ---------------------------------------------------------------- split text box (VU-31)
+   Sources: components/_split-text-box.scss and the read-more-link mixin from
+   abstracts/mixins/_index.scss. Ported. Foundation's grid classes become plain CSS, rem-calc(n)
+   becomes n/16 rem, and breakpoint() becomes plain media queries. This project's $breakpoints
+   override medium to 760px (Foundation's default is 640), so small only ends at 759px, medium down
+   ends at 1023px and large down ends at 1199px.
+
+   The structure mirrors the source: __inner is the grid-container that caps the content while the
+   grey band spans the viewport, and the two cells are the grid's columns.
+
+   The source's two files differ only in which side the text sits on, so the side is a modifier
+   class. Both put the IMAGE first at the small breakpoint, so the image is first in the markup and
+   the modifier only reorders above it - that is what the source's small-order-*/medium-order-*
+   classes do, and source order already matches it.
+
+   The image is used twice, as in the source: the cell carries it as a cover background above the
+   small breakpoint and shows the same picture as an <img> below it, where the source also kills the
+   background. The source writes the URL into an inline style; here it goes into a custom property
+   instead, so the small-breakpoint rule can switch the background off without the !important the
+   source needed to beat its own inline style.
+
+   Not ported: the wow/motion-ui entrance animation (same invisible-content call as the hero), the
+   IE10 high-contrast fallback, and the Foundation equalizer - a 2-column grid stretches both cells
+   to the row height on its own. */
+
+.varmelast-split-text-box {
+    background: var(--vl-split-box-text-background); /* $vl-split-box-text-background */
+    padding-top: 5rem; /* rem-calc(80) */
+}
+
+.varmelast-split-text-box--padding-bottom {
+    padding-bottom: 5rem; /* rem-calc(80) */
+}
+
+.varmelast-split-text-box__inner {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 30px;
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
+    margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
+}
+
+/* The source's .cell: the image cell is a cover background. */
+.varmelast-split-text-box__image {
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    background-image: var(--vl-stb-image);
+}
+
+/* breakpoint(medium up) - the source's medium-up-2 large-up-2 */
+@media (min-width: 760px) {
+    .varmelast-split-text-box__inner {
+        grid-template-columns: 1fr 1fr;
+    }
+
+    /* The source's --text-left, which is split-text-box--padding-bottom.html. Above the small
+       breakpoint only: below it both variants show the image first. */
+    .varmelast-split-text-box--text-left .varmelast-split-text-box__image {
+        order: 2;
+    }
+
+    /* The source hides __image and shows the background instead. */
+    .varmelast-split-text-box__image img {
+        display: none;
+    }
+}
+
+.varmelast-split-text-box__text {
+    padding: 5rem 8.125rem; /* rem-calc(80 130) */
+    background: var(--vl-white); /* $white */
+}
+
+.varmelast-split-text-box__text small {
+    display: block;
+    margin-bottom: 4.375rem; /* rem-calc(70) */
+    text-transform: uppercase;
+}
+
+.varmelast-split-text-box__text h2 {
+    margin-bottom: 1.25rem; /* rem-calc(20) */
+}
+
+.varmelast-split-text-box__text p {
+    margin-bottom: 4.375rem; /* rem-calc(70) */
+}
+
+/* The source's read-more-link mixin. */
+.varmelast-split-text-box__text a {
+    display: inline-block;
+    position: relative;
+    margin-bottom: 1.875rem; /* rem-calc(30) */
+    padding-left: 5rem; /* rem-calc(80) */
+    font-size: 0.875rem; /* rem-calc(14) */
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    color: var(--vl-hero-link-color);
+}
+
+.varmelast-split-text-box__text a::before {
+    content: "";
+    display: block;
+    position: absolute;
+    top: 8px;
+    left: 0;
+    width: 70px;
+    height: 1px;
+    background: var(--vl-hero-link-color);
+}
+
+/* breakpoint(large down) */
+@media (max-width: 1199px) {
+    .varmelast-split-text-box__text {
+        padding: 3.125rem 5rem; /* rem-calc(50 80) */
+    }
+}
+
+/* breakpoint(medium down) - listed after large down so it wins, as it does in the source */
+@media (max-width: 1023px) {
+    .varmelast-split-text-box__text {
+        padding: 1.875rem; /* rem-calc(30) */
+    }
+
+    .varmelast-split-text-box__text small {
+        margin-bottom: 2.5rem; /* rem-calc(40) */
+    }
+
+    .varmelast-split-text-box__text p {
+        margin-bottom: 2.5rem; /* rem-calc(40) */
+    }
+}
+
+/* breakpoint(small only) - the whole band turns white and the text card loses its padding */
+@media (max-width: 759px) {
+    .varmelast-split-text-box {
+        background: var(--vl-white);
+        padding-top: 2.5rem; /* rem-calc(40) */
+    }
+
+    .varmelast-split-text-box--padding-bottom {
+        padding-bottom: 2.5rem; /* rem-calc(40) */
+    }
+
+    .varmelast-split-text-box__text {
+        padding: 0;
+    }
+
+    .varmelast-split-text-box__text small {
+        margin-bottom: 1.25rem; /* rem-calc(20) */
+    }
+
+    .varmelast-split-text-box__text h2 {
+        margin-bottom: 0.625rem; /* rem-calc(10) */
+    }
+
+    .varmelast-split-text-box__text p {
+        margin-bottom: 1.875rem; /* rem-calc(30) */
+    }
+
+    /* The source's .cell { background-image: none !important } plus __image becoming a block. */
+    .varmelast-split-text-box__image {
+        background-image: none;
+    }
+
+    .varmelast-split-text-box__image img {
+        display: block;
+        width: 100%;
+        height: auto;
+        margin-bottom: 1.25rem; /* rem-calc(20) */
     }
 }
