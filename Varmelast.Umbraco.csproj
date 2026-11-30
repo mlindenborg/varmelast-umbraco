@@ -45,6 +45,13 @@
     <Content Update="appsettings.Local.json" CopyToPublishDirectory="Never" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- tools/parity-check.cs is a .NET file-based app (VU-39) run explicitly via dotnet run.
+         It must never be compiled into the site: its #:package directive is only valid for
+         file-based programs, so a build here fails (CS9298) if the default glob picks it up. -->
+    <Compile Remove="tools/**/*.cs" />
+  </ItemGroup>
+
   <PropertyGroup>
     <!-- Remove RazorCompileOnBuild and RazorCompileOnPublish when not using ModelsMode InMemoryAuto -->
     <RazorCompileOnBuild>false</RazorCompileOnBuild>
