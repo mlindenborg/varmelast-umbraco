@@ -27,7 +27,13 @@
     string? textSide = Model.Value<string>("textSide");
     string sideClass = textSide == "text-left" ? " varmelast-split-text-box--text-left" : string.Empty;
 
-    string? imageUrl = image?.GetCropUrl(width: 900, quality: 80);
+    // The live markup carries this image's own dimensions as the img's width/height and serves it at
+    // that size - 800x592, which is what Umbraco's item holds - rather than at one forced crop width.
+    // Served at natural size for the CSS's max-width/height to scale, with the dimensions read back
+    // off the item as the attributes, the same way the partner logos now are.
+    string? imageUrl = image?.Url();
+    int? imageWidth = image?.Value<int?>("umbracoWidth");
+    int? imageHeight = image?.Value<int?>("umbracoHeight");
 }
 @if (imageUrl is not null || !string.IsNullOrWhiteSpace(heading) || readMore is not null)
 {
@@ -38,7 +44,7 @@
                 @* The URL goes into a custom property rather than an inline background-image, so the
                    small-breakpoint rule can switch the background off without !important. *@
                 <div class="varmelast-split-text-box__image" style="--vl-stb-image: url('@imageUrl')">
-                    <img src="@imageUrl" alt=""/>
+                    <img src="@imageUrl" width="@imageWidth" height="@imageHeight" alt=""/>
                 </div>
             }
             <div class="varmelast-split-text-box__text">
