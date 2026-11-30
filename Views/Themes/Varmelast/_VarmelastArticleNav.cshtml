@@ -6,9 +6,9 @@
     // section, so a reader can move between sibling articles. It is page chrome, not a component an
     // editor picks, which is why it lives beside the layout rather than in Components/.
     //
-    // The heading is the PARENT page's name and the items are every published child of that parent,
-    // in tree order - the reference page's parent "Lastfordeling" has six children, one per
-    // /lastfordeling/* URL.
+    // The heading is the PARENT page's navigation title (falling back to its name) and the items are the
+    // parent's published children that are shown in the secondary navigation, in tree order - the
+    // reference page's parent "Lastfordeling" has six children, one per /lastfordeling/* URL.
     //
     // Everything is read from the tree, nothing hard-coded: the heading, the items and the active
     // marker all follow whatever an editor builds.
@@ -26,10 +26,22 @@
     // A section page is a homePage, so it gets its own local Components folder from
     // PageComponentsFolderCreator. That folder is a container, not a page, and listing it would put
     // "Components" in the reader's navigation - so the folder types are excluded.
+    //
+    // The Navigation tab's secondary-nav toggle decides the rest. defaultValue true is the honest form
+    // of "opt-out": the tab's value pass defaults every existing page to true, and a page with no
+    // value at all - one created before the tab - should still appear rather than silently vanish.
     IEnumerable<IPublishedContent> siblings = hasSection && parent is not null
         ? parent.Children().Where(c => c.ContentType.Alias != "pageComponentsFolder" &&
-                                       c.ContentType.Alias != "globalComponentsFolder")
+                                       c.ContentType.Alias != "globalComponentsFolder" &&
+                                       c.Value<bool>("showInSecondaryNav", defaultValue: true))
         : Enumerable.Empty<IPublishedContent>();
+
+    // The navigation title, falling back to the page name. One title serves both navigations - the
+    // main navigation is not built yet (VU-35 is unmerged), and this partial is the secondary one.
+    static string NavTitle(IPublishedContent page) =>
+        page.Value<string>("navTitle") is { Length: > 0 } title ? title : page.Name;
+
+    string parentTitle = parent is not null ? NavTitle(parent) : string.Empty;
 }
 
 @if (hasSection && siblings.Any())
@@ -38,19 +50,20 @@
         @* The heading collapses the list on narrow screens. data-toggle/data-toggler and the ids are
            Foundation Toggler hooks the app script reads - keep them exactly as the source has them. *@
         <h6 id="article-nav-label" data-toggle="article-nav article-nav-label" data-toggler="expanded">
-            @parent!.Name
+            @parentTitle
         </h6>
         <ul id="article-nav" data-toggler="expanded">
             @foreach (IPublishedContent sibling in siblings)
             {
                 bool isCurrent = sibling.Id == Model.Id;
+                string siblingTitle = NavTitle(sibling);
 
                 // The source carries class="" on every non-current item and link, not a missing
                 // attribute - the compiled CSS may well address both, so the empty one is emitted.
                 <li class="@(isCurrent ? "active" : string.Empty)">
                     <a class="@(isCurrent ? "current" : string.Empty)"
-                       href="@sibling.Url()" title="@sibling.Name">
-                        @sibling.Name
+                       href="@sibling.Url()" title="@siblingTitle">
+                        @siblingTitle
                     </a>
                 </li>
             }

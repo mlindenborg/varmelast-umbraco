@@ -206,6 +206,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // After the type is whole, heal the nodes made while it was not.
         await EnsureSectionPageNodeTemplatesAsync(userKey);
 
+        // The Navigation tab on the two page types that appear in a navigation, then the values on the
+        // nodes that predate it. Both halves are needed: the tab is what an editor fills in, and the
+        // value pass is what keeps the existing pages in the navs.
+        await EnsureNavigationTabsAsync(userKey);
+        await EnsureNavigationValuesAsync(userKey);
+
         // Meta data on every page-like type (VU-2). Runs after the page types above exist, because
         // homePage is created in this same method - a pass before it would find nothing to heal -
         // and it re-resolves each alias rather than reusing the caller's object, since the in-memory
@@ -2092,6 +2098,186 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return sectionTemplateId;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Navigation tab
+    // ---------------------------------------------------------------------------------------------
+
+    // The two page types a navigation is built from. homePage is deliberately absent: it is the site
+    // itself, the thing a navigation sits ON, not an entry in one.
+    private static readonly string[] NavigationTabAliases = { SectionPageAlias, ArticlePageAlias };
+
+    // A "Navigation" tab on each of them: two toggles for the navigation the page appears in, and the
+    // title the navigation shows. Until this tab existed there was no way to keep a page out of a
+    // navigation, and no way to call it something other than its page name.
+    //
+    // Both toggles DEFAULT TO TRUE. A new property on an existing type reads as false on a node that
+    // predates it, so defaulting to false would empty every navigation on the next boot - which is
+    // exactly what the value pass below exists to prevent. Opt-out, not opt-in.
+    //
+    // The group is created here rather than by EnsureContentTypePropertyAsync because that helper makes
+    // a plain group and the user asked for a TAB - a tab is what puts the editor on its own page
+    // instead of a section under an existing one. The Components tab is created the same way.
+    private async Task EnsureNavigationTabsAsync(Guid userKey)
+    {
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+
+        if (trueFalse is null || textstring is null)
+        {
+            _logger.LogWarning("Could not resolve the Truefalse/Textstring data types - skipping the navigation tab.");
+            return;
+        }
+
+        const string groupAlias = "navigation";
+
+        (string Alias, string Name, IDataType? Type)[] navigationProperties =
+        {
+            ("showInMainNav", "Show in main navigation", trueFalse),
+            ("showInSecondaryNav", "Show in secondary navigation", trueFalse),
+            ("navTitle", "Title in navigation", textstring),
+        };
+
+        foreach (string typeAlias in NavigationTabAliases)
+        {
+            IContentType? contentType = _contentTypeService.Get(typeAlias);
+            if (contentType is null)
+            {
+                continue;
+            }
+
+            // Get-or-create the tab, and heal one a previous boot made as a plain group.
+            PropertyGroup? group = contentType.PropertyGroups.FirstOrDefault(g => g.Alias == groupAlias);
+            if (group is null || group.Type != PropertyGroupType.Tab)
+            {
+                if (group is null)
+                {
+                    var groups = contentType.PropertyGroups.ToList();
+                    groups.Add(new PropertyGroup(isPublishing: false)
+                    {
+                        Name = "Navigation",
+                        Alias = groupAlias,
+                        Type = PropertyGroupType.Tab,
+                    });
+                    contentType.PropertyGroups = new PropertyGroupCollection(groups);
+                }
+                else
+                {
+                    group.Type = PropertyGroupType.Tab;
+                }
+
+                Attempt<ContentTypeOperationStatus> groupAttempt = await _contentTypeService.UpdateAsync(contentType, userKey);
+                if (!groupAttempt.Success)
+                {
+                    _logger.LogWarning(
+                        "Failed to add the Navigation tab to {Alias}: {Status}",
+                        typeAlias,
+                        groupAttempt.Result);
+                    continue;
+                }
+
+                // Re-read: the save above replaced the in-memory copy, and the property loop below
+                // finds the group on the object it is handed.
+                contentType = _contentTypeService.Get(typeAlias) ?? contentType;
+            }
+
+            foreach ((string alias, string name, IDataType? dataType) in navigationProperties)
+            {
+                await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                    _contentTypeService, _shortStringHelper, _logger, contentType,
+                    groupAlias, alias, name, dataType, userKey);
+            }
+        }
+    }
+
+    // Heals the navigation values on the nodes that predate the tab. A toggle that has never been set
+    // reads as false, which would drop those pages out of every navigation - the opposite of what an
+    // existing site needs. So an absent value is written as true, once.
+    //
+    // Guarded on the VALUE, not on HasProperty: HasProperty asks whether the content type defines the
+    // property, which is true for every node of these two types the moment the tab exists - so a guard
+    // built on it heals nothing and looks like it worked. A node an editor has already switched OFF
+    // has a value (false) and is left alone; only a node with no value at all gets the default.
+    private async Task EnsureNavigationValuesAsync(Guid userKey)
+    {
+        int healed = 0;
+
+        foreach (string typeAlias in NavigationTabAliases)
+        {
+            IContentType? contentType = _contentTypeService.Get(typeAlias);
+            if (contentType is null)
+            {
+                continue;
+            }
+
+            foreach (IContent node in _contentService.GetPagedOfType(contentType.Id, 0, 500, out _, null!, null))
+            {
+                // GetPagedOfType returns trashed nodes too, and publishing one fails with InTrash - which
+                    // reads as a broken heal rather than a node that should never have been touched.
+                if (node.Trashed)
+                {
+                    continue;
+                }
+
+                bool changed = false;
+
+                if (node.GetValue("showInMainNav") is null)
+                {
+                    node.SetValue("showInMainNav", true);
+                    changed = true;
+                }
+
+                if (node.GetValue("showInSecondaryNav") is null)
+                {
+                    node.SetValue("showInSecondaryNav", true);
+                    changed = true;
+                }
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                // Published, not only saved: the navigation renders the published version, so a
+                // draft-only write would not show up. Same culture walk the section-page template heal
+                // uses - an empty culture list is a silent no-op that still reports Success.
+                _contentService.Save(node);
+
+                var cultures = new List<CulturePublishScheduleModel>
+                {
+                    new()
+                    {
+                        Culture = contentType.Variations == ContentVariation.Culture
+                            ? "da"
+                            : Constants.System.InvariantCulture,
+                    },
+                };
+
+                Attempt<ContentPublishingResult, ContentPublishingOperationStatus> publishAttempt =
+                    await _contentPublishingService.PublishAsync(node.Key, cultures, userKey);
+
+                if (!publishAttempt.Success)
+                {
+                    _logger.LogWarning(
+                        "Failed to publish {Name} while healing its navigation values: {Status}",
+                        node.Name,
+                        publishAttempt.Status);
+                    continue;
+                }
+
+                healed++;
+            }
+        }
+
+        if (healed > 0)
+        {
+            _logger.LogInformation(
+                "Defaulted the navigation toggles on for {Healed} page(s) that predate the Navigation tab.",
+                healed);
+        }
     }
 
     // Heals the section pages that already exist. Setting the type's default template does not reach
