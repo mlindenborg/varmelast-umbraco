@@ -55,7 +55,7 @@
     bool isHomePage = homePage is not null && Model.Id == homePage.Id;
 }
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
@@ -75,10 +75,28 @@
     @if (!string.IsNullOrWhiteSpace(canonicalUrl)) {
         <link rel="canonical" href="@canonicalUrl"/>
     }
+    @* Apple touch icons and the shortcut icon, exactly as the live page's head declares them
+       (VU-40). Same nine sizes and the same order. *@
+    <link rel="apple-touch-icon" sizes="57x57" href="~/assets/images/themes/icon57.png"/>
+    <link rel="apple-touch-icon" sizes="72x72" href="~/assets/images/themes/icon72.png"/>
+    <link rel="apple-touch-icon" sizes="76x76" href="~/assets/images/themes/icon76.png"/>
+    <link rel="apple-touch-icon" sizes="114x114" href="~/assets/images/themes/icon114.png"/>
+    <link rel="apple-touch-icon" sizes="120x120" href="~/assets/images/themes/icon120.png"/>
+    <link rel="apple-touch-icon" sizes="144x144" href="~/assets/images/themes/icon144.png"/>
+    <link rel="apple-touch-icon" sizes="152x152" href="~/assets/images/themes/icon152.png"/>
+    <link rel="apple-touch-icon" sizes="160x160" href="~/assets/images/themes/icon160.png"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="~/assets/images/themes/icon180.png"/>
+    <link rel="shortcut icon" href="~/assets/images/themes/favicon.ico"/>
+    @* The live site's typeface: Fira Sans. *@
+    <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,400i,500,500i,700,700i" rel="stylesheet"/>
+    @* The live site's compiled stylesheet (VU-40), which carries the base layer, the Foundation
+       grid and every .article__/.breadcrumbs rule. It is loaded BEFORE the theme's own stylesheet so
+       the component rules below win for the classes they own - the two sheets style disjoint
+       selectors, and the base-layer rules the theme used to carry were deleted once the compiled
+       sheet turned out to provide them identically. See wwwroot/assets/README.md. *@
+    <link rel="stylesheet" href="~/assets/css/themes/app.varmelast.css"/>
     @* Varmelast theme styles (VU-29). One stylesheet for the whole theme so every component shares
        the tokens in its :root block - a component adds its rules here rather than its own <link>. *@
-    @* The live site's typeface: Fira Sans, with the same stack fallback as the theme's body rule. *@
-    <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,400i,500,500i,700,700i" rel="stylesheet"/>
     <script>document.documentElement.className += ' js';</script>
     <link rel="stylesheet" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
@@ -171,7 +189,20 @@
         <p>&copy; @DateTime.UtcNow.Year @siteName</p>
     </footer>
 
+    @* The theme's own burger-menu script (VU-35), unchanged. It is deferred, so it runs after the
+       document is parsed either way; it is listed first only to keep the app script last, which is
+       where the live page puts it. *@
     <script src="~/js/themes/varmelast-nav.js" defer></script>
+    @* The live site's compiled app script (VU-40): jQuery + Foundation 6.6.1 with the Equalizer and
+       Toggler plugins. It self-initialises on document ready, which is what removes the "no-js"
+       class from <html>. Last in the body, as on the live page, so it runs after the markup it
+       measures exists.
+
+       It carries Sitecore-specific code (a $.address change handler that re-requests the current
+       path with ?sc_device=<guid>) that fires only on address changes, not on load. Left as
+       downloaded: VU-39's open question 5 covers the analytics, and nothing here runs on a plain
+       page load. *@
+    <script src="~/assets/js/themes/app.js"></script>
     @RenderSection("scripts", required: false)
 </body>
 </html>
