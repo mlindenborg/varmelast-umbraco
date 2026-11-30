@@ -1,0 +1,43 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
+@{
+    // A section page redirects to its first child (VU-51). The live site's /lastfordeling 301s to
+    // /lastfordeling/hvad-er-lastfordeling, so a section can hold children without any content of
+    // its own - the node exists to organise the tree, and its URL forwards to whatever the editor
+    // put first.
+    //
+    // The first child is taken in tree order, which is the order an editor controls by dragging.
+    //
+    // The target is built from the parent's own URL plus the child's UrlSegment rather than from
+    // the child's Url(), for the same reason siteRoot.cshtml does it that way: Umbraco evaluates the
+    // URL of the site's single top-level content node as "/" no matter what its segment is, so a
+    // section sitting at the root would hand back "/" and redirect onto itself forever.
+    //
+    // Deliberately NOT wrapped in _VarmelastLayout: there is nothing to wrap. Layout = null keeps it
+    // out of the theme layout path entirely, since the response is a redirect and not a page.
+    Layout = null;
+
+    IPublishedContent? firstChild = Model.Children().FirstOrDefault();
+
+    string? target = null;
+    string? parentUrl = Model.Url();
+
+    if (firstChild is not null)
+    {
+        target = !string.IsNullOrEmpty(parentUrl) && !string.IsNullOrEmpty(firstChild.UrlSegment)
+            ? parentUrl.TrimEnd('/') + "/" + firstChild.UrlSegment
+            : firstChild.Url();
+    }
+
+    if (firstChild is not null && !string.IsNullOrEmpty(target) && target.TrimEnd('/') != parentUrl?.TrimEnd('/'))
+    {
+        // 301 to match the live site. A browser does cache this one, so an editor who reorders the
+        // section's children needs a hard refresh to see the new target - that is the trade for
+        // matching the live behaviour rather than issuing a 302.
+        Context.Response.Redirect(target, permanent: true);
+        return;
+    }
+
+    // A section with nothing under it, or a child whose URL would be its own, renders blank rather
+    // than looping - an editor sees an empty page and knows to add a child.
+}
