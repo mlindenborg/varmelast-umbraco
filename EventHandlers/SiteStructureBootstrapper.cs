@@ -627,15 +627,28 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // Split Box (VU-30)
     // ---------------------------------------------------------------------------------------------
 
-    // The section wrapper. No properties of its own - it exists to hold child boxes, and the column
-    // count comes from how many children it has (2 -> half/half, 4 -> quarters), which is what the
-    // source's three separate HTML files actually are (see the story).
+    // The section wrapper. Its only property is the source's --padding-bottom modifier, which the live
+    // home page applies to the quarter box; the column count still comes from how many children it
+    // has (2 -> half/half, 4 -> quarters), which is what the source's three separate HTML files
+    // actually are (see the story).
     private async Task<IContentType?> EnsureSplitBoxComponentTypeAsync(Guid userKey)
     {
         IContentType? existing = _contentTypeService.Get("varmelastSplitBoxComponent");
         if (existing is not null)
         {
             return existing;
+        }
+
+        // The source's --padding-bottom modifier. Checked the live site's own markup and stylesheet
+        // for this: the quarter box carries it, so unlike a modifier nothing uses, this one is real.
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        if (trueFalse is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, trueFalse, "addBottomPadding") { Name = "Add bottom padding" });
         }
 
         IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
@@ -647,6 +660,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 Name = "Split Box (Varmelast)",
                 Icon = "icon-layout",
                 AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
             },
             userKey);
 

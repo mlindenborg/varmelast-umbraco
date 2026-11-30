@@ -745,8 +745,8 @@ body.home {
    - the source's __footer a.icon-lock treatment: the __footer itself IS ported below, but nothing
      in the live markup adds icon-lock to a footer link, and it only exists to hang a lock icon off
      a link type the site does not use
-   - the --padding-bottom modifier: no file in the source's layouts/ applies it, so nothing could
-     ever emit the class. Two lines plus a checkbox when a page needs it.
+   - --primary: the live css styles only --secondary and --tertiary, so a card marked --primary in the
+     live markup is simply unstyled. No option for a class that styles nothing.
    - ~120 lines of vue-form-wizard / fd-form CSS that leaked into _split-media-box.scss, unrelated to
      this component
 
@@ -760,10 +760,16 @@ body.home {
     padding: 4.6875rem 0 0; /* rem-calc(75 0 0 0) */
 }
 
+/* The source's --padding-bottom modifier. The first pass dropped it because no file in the source's
+   layouts/ applies it - but the live home page does, on the quarter box, so it is a checkbox. */
+.varmelast-split-box--padding-bottom {
+    padding-bottom: 4.6875rem; /* rem-calc(75) */
+}
+
 .varmelast-split-box__inner {
     display: grid;
     gap: 30px;
-    max-width: 1600px; /* $vl-main-content-width */
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px; /* $vl-grid-container-padding */
 }
@@ -787,6 +793,10 @@ body.home {
 @media (max-width: 759px) {
     .varmelast-split-box {
         padding: 2.5rem 0 1.875rem; /* rem-calc(40 0 30 0) */
+    }
+
+    .varmelast-split-box--padding-bottom {
+        padding-bottom: 2.5rem; /* rem-calc(40) */
     }
 
     .varmelast-split-box__inner {
