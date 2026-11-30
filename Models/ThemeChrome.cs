@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 
 namespace Varmelast.Umbraco.Models;
 
@@ -14,9 +15,61 @@ public static class ThemeChrome
     /// <summary>
     /// A plain scheme+host+path canonical build - no Umbraco absolute-URL provider plumbing needed.
     /// modelUrl is expected to come from IPublishedContent.Url() at the call site.
+    ///
+    /// Behind a proxy the request's own scheme and host are whatever Kestrel was reached with, so
+    /// the configured Umbraco:CMS:WebRouting:UmbracoApplicationUrl wins when it is set and the
+    /// request only supplies the fallback. That is Umbraco's own documented way to give a site one
+    /// public host, and it avoids trusting X-Forwarded-Host from a caller that can reach Kestrel
+    /// directly, which a forwarded-headers setup would have to whitelist a proxy for.
+    ///
+    /// The trailing slash is dropped: the live site's canonical has none, and
+    /// Umbraco:CMS:RequestHandler:AddTrailingSlash=false is what stops one being generated in the
+    /// first place. A root path ("/") reduces to the bare origin rather than a slash.
     /// </summary>
-    public static string? CanonicalUrl(HttpRequest request, string? modelUrl)
-        => string.IsNullOrWhiteSpace(modelUrl) ? null : $"{request.Scheme}://{request.Host}{modelUrl}";
+    public static string? CanonicalUrl(HttpRequest request, string? modelUrl, string? applicationUrl)
+    {
+        if (string.IsNullOrWhiteSpace(modelUrl))
+        {
+            return null;
+        }
+
+        string origin = string.IsNullOrWhiteSpace(applicationUrl)
+            ? $"{request.Scheme}://{request.Host}"
+            : applicationUrl.TrimEnd('/');
+
+        string path = modelUrl.TrimEnd('/');
+
+        return path.Length == 0 ? origin : origin + path;
+    }
+
+    /// <summary>
+    /// The configured Umbraco:CMS:WebRouting:UmbracoApplicationUrl, when this environment has one.
+    /// Read through the request's service provider so a view does not need to inject configuration
+    /// itself, and so the value is exactly the one Umbraco resolved (appsettings, the environment,
+    /// the Production override) rather than a second copy that can drift.
+    /// </summary>
+    public static string? ApplicationUrl(IServiceProvider services) =>
+        services.GetService<IConfiguration>()?["Umbraco:CMS:WebRouting:UmbracoApplicationUrl"];
+
+    /// <summary>
+    /// The title and og:title text, as the live page writes it: "Varmelast - Hvad er lastfordeling"
+    /// - site name first, a plain dash, then the page name. Not the "site | page" shape an older
+    /// revision of this theme used.
+    /// </summary>
+    public static string DocumentTitle(string siteName, string pageName) => $"{siteName} - {pageName}";
+
+    /// <summary>
+    /// The class the live page puts on <body>, derived from the page's content-type alias. The live
+    /// article page carries "varmelast-article-page"; the home page's own class is not added until
+    /// its page is done, because guessing it from the markup alone is exactly the kind of thing the
+    /// parity check then has to argue about.
+    /// </summary>
+    public static string? BodyClass(string? contentTypeAlias) =>
+        contentTypeAlias switch
+        {
+            "varmelastArticlePage" => "varmelast-article-page",
+            _ => null,
+        };
 
     /// <summary>
     /// metaDescription > fallback. The site-level description is deliberately NOT a second source

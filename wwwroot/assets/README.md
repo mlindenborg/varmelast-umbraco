@@ -14,10 +14,16 @@ Sitecore build GUID removed from the file names so refreshes do not churn the pa
 |---|---|---|
 | `css/themes/app.varmelast.css` | `https://www.varmelast.dk/assets/css/themes/app.varmelast.6b2979e7-45c4-4271-cd9e-25683e6f39d5.css` | 220,163 B |
 | `js/themes/app.js` | `https://www.varmelast.dk/assets/js/themes/app.6b2979e7-45c4-4271-cd9e-25683e6f39d5.js` | 325,294 B |
-| `images/themes/icon{57,72,76,114,120,144,152,160,180}.png` | `https://www.varmelast.dk/assets/images/themes/icon<n>.varmelast.<guid>.png` | 26,690 B total |
-| `images/themes/favicon.ico` | `https://www.varmelast.dk/assets/images/themes/favicon.varmelast.<guid>.ico` | 1,418 B |
+| `images/themes/icon<n>.varmelast.png` | `https://www.varmelast.dk/assets/images/themes/icon<n>.varmelast.<guid>.png` | 26,690 B total |
+| `images/themes/favicon.varmelast.ico` | `https://www.varmelast.dk/assets/images/themes/favicon.varmelast.<guid>.ico` | 1,418 B |
 
 The GUID `6b2979e7-45c4-4271-cd9e-25683e6f39d5` was in every URL above.
+
+Only the GUID segment is dropped. The parity check's normalisation removes exactly that
+(`app.varmelast.<guid>.css` becomes `app.varmelast.css`), so the `.varmelast` theme segment stays
+in the file name - `icon57.varmelast.png`, `favicon.varmelast.ico`. VU-40 first stripped it too,
+which VU-41's parity check then reported as a difference on every icon href, so the names here are
+the corrected ones.
 
 ## What is in the bundles
 

@@ -19,11 +19,9 @@
        (wwwroot/assets/css/themes/app.varmelast.css, VU-40). The --vl-font-family token that used to
        hold the stack was removed with the base layer that was its only reader. */
 
-    /* Two widths, not one, in the live site:
-       .main-content is $vl-main-content-width and caps the whole page column, so every section's
-       background is capped too - they are inside it. .grid-container is Foundation's $global-width
-       and is what actually constrains a component's content. */
-    --vl-main-content-width: 1600px; /* $vl-main-content-width - .main-content only */
+    /* Foundation's $global-width, the width that actually constrains a component's content. The
+       other width in the live site (.main-content's 1600px cap) is the compiled stylesheet's rule
+       now - see VU-40/VU-41. */
     --vl-grid-container: 1370px; /* $global-width = rem-calc(1370) - Foundation's .grid-container */
     --vl-grid-container-padding: 30px; /* $vl-grid-container-padding */
 
@@ -54,30 +52,6 @@
     --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
 }
 
-
-/* ---------------------------------------------------------------- theme base
-   Sources: base/_index.scss (body, .main-content, .grid-container) and the
-   $vl-font-family / $global-width tokens. Ported verbatim.
-
-   .main-content is what caps the page at $vl-main-content-width and pushes the content down under
-   the fixed header. In the live markup it sits between the header and <main>, which is why every
-   section's band background stops at 1600px too - a section never spans the viewport on this site.
-   .grid-container is Foundation's $global-width and is what actually constrains a component's own
-   content, which is each section's __inner element. */
-
-.varmelast-main-content {
-    max-width: var(--vl-main-content-width);
-    margin: 0 auto;
-    padding-top: var(--vl-header-desktop-height); /* the header is fixed, so <main> is offset by it */
-    position: relative;
-}
-
-/* breakpoint(small only) - the source's mobile header height */
-@media (max-width: 759px) {
-    .varmelast-main-content {
-        padding-top: var(--vl-header-mobile-height);
-    }
-}
 
 /* ---------------------------------------------------------------- hero
    Source: components/_hero.scss. Foundation's responsive-embed(widescreen)
