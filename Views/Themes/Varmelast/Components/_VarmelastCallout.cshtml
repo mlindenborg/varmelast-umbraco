@@ -1,0 +1,48 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's callout (VU-47): the coloured box in the right column, with an optional
+    // picture above it. Editors stack as many as they like, in any order - the stack is simply the
+    // sidebar picker's list rendered in picked order by _VarmelastComponentRenderer.
+    string? variant = Model.Value<string>("variant");
+    string? heading = Model.Value<string>("heading");
+
+    // The editor's rich text, emitted exactly as stored: the live page's callouts 1 and 4 carry no
+    // <p> wrapper and 2 and 3 do, which is what the editor typed in each. Emitting the raw value is
+    // what keeps that - any wrapper here would invent one the source does not have, and any
+    // stripping would remove one it does.
+    string? text = Model.Value<string>("text");
+
+    // The source's crops: primary and secondary at 770x309, tertiary at 800x592. The dimensions are
+    // also the img's width/height attributes, as in the source.
+    int imageWidth = variant == "tertiary" ? 800 : 770;
+    int imageHeight = variant == "tertiary" ? 592 : 309;
+
+    MediaWithCrops? image = Model.Value<MediaWithCrops>("image");
+    string? imageUrl = image?.GetCropUrl(width: imageWidth, height: imageHeight);
+
+    // Anything but one of the three variants (a blank value, a value renamed after this shipped)
+    // renders the base class only: a bare article__callout-- suffix selects nothing, so the box
+    // falls back to the unmodified colour rather than to nothing at all.
+    string variantModifiers = string.IsNullOrWhiteSpace(variant)
+        ? string.Empty
+        : $" article__callout--{variant} article__callout--{variant}--varmelast_dk";
+}
+@if (imageUrl is not null)
+{
+    @* A sibling placed BEFORE the callout div, not inside it - that is where the source puts it, and
+       the stylesheet's .article__callout-media rules position it against the box below. Rendered
+       only when an image is actually set, so a callout without one emits no empty styled div. *@
+    <div class="article__callout-media">
+        <img src="@imageUrl" alt="@(image!.Value<string>("altText") ?? string.Empty)"
+             width="@imageWidth" height="@imageHeight"/>
+    </div>
+}
+<div class="article__callout@(variantModifiers)">
+    @if (!string.IsNullOrWhiteSpace(heading))
+    {
+        <h5>@heading</h5>
+    }
+    @Html.Raw(text)
+</div>
