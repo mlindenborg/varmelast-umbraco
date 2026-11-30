@@ -1,0 +1,60 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's breadcrumb trail (VU-45), above the three-column row and hidden below the
+    // large breakpoint. It is page chrome, not a component an editor picks - which is why it lives
+    // beside the layout rather than in Components/.
+    //
+    // Three parts: a "Hjem" crumb linking to "/" (not /home, which the homepage redirects to), then
+    // each ancestor as a link, then the current page as plain text.
+
+    // Umbraco 18 method forms - the IPublishedContent.Parent/.Children properties were removed
+    // (scaffolding doc section 12).
+    IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
+    IPublishedContent? siteHome = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
+
+    // Walk up from the page to just below the site's home page. The home page is already the first
+    // crumb and siteRoot is not a page, so neither belongs in the list. Walking up collects nearest
+    // first, so the result is reversed to read outermost first.
+    var ancestors = new List<IPublishedContent>();
+    IPublishedContent? node = Model.Parent();
+    while (node is not null && siteHome is not null && node.Id != siteHome.Id)
+    {
+        if (node.Id != siteRoot?.Id)
+        {
+            ancestors.Add(node);
+        }
+
+        node = node.Parent();
+    }
+
+    ancestors.Reverse();
+}
+
+<div class="grid-x grid-padding-x hide-for-small-only hide-for-medium-only">
+    <div class="large-12 cell">
+        @* aria-label stays the source's English "You are here:" on a Danish page. It is an
+           accessibility smell, but the brief is identical output, so it is kept and flagged as a
+           follow-up rather than quietly changed. *@
+        <nav aria-label="You are here:" role="navigation">
+            <ul class="breadcrumbs">
+                <li>
+                    <a href="/" title="Hjem">
+                        Hjem
+                    </a>
+                </li>
+                @foreach (IPublishedContent ancestor in ancestors)
+                {
+                    <li class="active">
+                        <a href="@ancestor.Url()" title="@ancestor.Name">
+                            @ancestor.Name
+                        </a>
+                    </li>
+                }
+                @* The current page is the last crumb and is plain text: no link, no class. *@
+                <li>@Model.Name</li>
+            </ul>
+        </nav>
+    </div>
+</div>
