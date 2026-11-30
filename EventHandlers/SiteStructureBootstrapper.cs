@@ -44,6 +44,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     private const string PageComponentsFolderAlias = "pageComponentsFolder";
     private const string GlobalComponentsFolderAlias = "globalComponentsFolder";
 
+    // The article page type (VU-42) and its two region pickers.
+    private const string ArticlePageAlias = "varmelastArticlePage";
+    private const string ArticleTemplateAlias = "articlePageVarmelast";
+    private const string ArticleMainPickerName = "Article Main Components Picker";
+    private const string ArticleSidebarPickerName = "Article Sidebar Components Picker";
+
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
     private const string NotFoundPageAlias = "notFoundPage";
@@ -62,7 +68,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
     // editor could fill in and never see rendered.
-    private static readonly string[] PageLikeAliases = { "homePage" };
+    private static readonly string[] PageLikeAliases = { "homePage", "varmelastArticlePage" };
 
     // The Meta Robots dropdown contents. "Inherit" first because it is the default value a fresh
     // property gets, and PublishedContentExtensions.EffectiveMetaRobots is what resolves it by
@@ -125,6 +131,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         int? homeTemplateId = await EnsureHomePageTypeAsync(siteRootType, userKey);
 
+        // Article page (VU-42). After homePage, because it needs the parent to allow it as a child
+        // and the pickers created by the first line of this method.
+        int? articleTemplateId = await EnsureArticlePageTypeAsync(userKey);
+
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
         await EnsureKeyFiguresComponentTypeAsync(userKey);
@@ -169,7 +179,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         await EnsureSiteContentNodesAsync(homeTemplateId, notFoundTemplateId, userKey);
 
         _logger.LogInformation(
-            "SiteStructure: homePage, {HomeTemplate} template, both component folders and {Components} component type(s) ensured.",
+            "SiteStructure: homePage, {HomeTemplate} template, both component folders, 4 component pickers and {Components} component type(s) ensured.",
             HomeTemplateAlias,
             ComponentAliases.Length);
     }
@@ -1160,7 +1170,17 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     {
         const string mntpEditorUiAlias = "Umb.PropertyEditorUi.ContentPicker";
 
-        foreach (string name in new[] { "Page Components Picker", "Global Components Picker" })
+        // The two generic pickers, plus one per article region. The article regions need their
+        // own data types rather than the generic "Page Components Picker" reused twice: the picker's
+        // Filter is what decides which components an editor may drop into that column, and a single
+        // shared picker would let a Hero into a sidebar (VU-42).
+        foreach (string name in new[]
+        {
+            "Page Components Picker",
+            "Global Components Picker",
+            "Article Main Components Picker",
+            "Article Sidebar Components Picker",
+        })
         {
             if (await _dataTypeService.GetAsync(name) is { } existingPicker)
             {
@@ -1413,6 +1433,150 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // ---------------------------------------------------------------------------------------------
     // Custom 404 page (VU-3)
     // ---------------------------------------------------------------------------------------------
+
+    // The article page type (VU-42). The Sitecore item it replaces is
+    // /sitecore/content/Varmelast/Forside/Lastfordeling/Hvad er lastfordeling, i.e. an article sits
+    // one level below a section page - which is why it is allowed under homePage (this project's
+    // generic page type, so sections live under Home).
+    //
+    // Two component regions rather than homePage's one flat list, because "which column does this
+    // component belong to" is not expressible in a single picked list: mainComponents is the centre
+    // column below the body, sidebarComponents the right column below the share links. Each reads
+    // its own picker data type, so each region's filter lists only what belongs there.
+    //
+    // Deliberately NO globalComponents: the live article page has no equivalent of a site-wide
+    // component list.
+    private async Task<int?> EnsureArticlePageTypeAsync(Guid userKey)
+    {
+        IContentType? articleType = _contentTypeService.Get(ArticlePageAlias);
+        bool created = false;
+
+        if (articleType is null)
+        {
+            IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+            IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+            IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+            IDataType? articleMainPicker = await _dataTypeService.GetAsync(ArticleMainPickerName);
+            IDataType? articleSidebarPicker = await _dataTypeService.GetAsync(ArticleSidebarPickerName);
+
+            // The shipped Media Picker already restricts the editor to a single selection
+            // (multiple=False, validationLimit max=1), which is all "single" needs. It does NOT
+            // restrict the media type, so an editor could pick a PDF: an image-only filter would
+            // need a dedicated data type of this project's own, and none is needed until someone
+            // actually mis-picks.
+            // shortcut: single image selection relies on the shipped Media Picker's defaults rather
+            // than a dedicated data type; create one when a media-type filter is required.
+            IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+
+            if (textstring is null || textarea is null || richText is null || mediaPicker is null || articleMainPicker is null || articleSidebarPicker is null)
+            {
+                _logger.LogWarning(
+                    "Could not resolve the article page's data types (Textstring/Textarea/Rich Text/pickers) - skipping {Alias}.",
+                    ArticlePageAlias);
+                return null;
+            }
+
+            var articleGroup = new PropertyGroup(isPublishing: false) { Name = "Article", Alias = "article" };
+            articleGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading" });
+            articleGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textarea, "intro") { Name = "Intro" });
+            articleGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, richText, "body") { Name = "Body" });
+            articleGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, mediaPicker!, "headerImage") { Name = "Header Image" });
+
+            var componentsGroup = new PropertyGroup(isPublishing: false)
+            {
+                Name = "Components",
+                Alias = "components",
+                Type = PropertyGroupType.Tab,
+            };
+            componentsGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, articleMainPicker, "mainComponents") { Name = "Main Components" });
+            componentsGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, articleSidebarPicker, "sidebarComponents") { Name = "Sidebar Components" });
+
+            articleType = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = ArticlePageAlias,
+                    Name = "Article Page (Varmelast)",
+                    Icon = "icon-newspaper",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { articleGroup, componentsGroup }),
+                },
+                userKey);
+
+            if (articleType is null)
+            {
+                return null;
+            }
+
+            created = true;
+            _logger.LogInformation("Created the {Alias} content type.", ArticlePageAlias);
+        }
+
+        int? articleTemplateId = _environment.ThemeExists(ThemeFolder)
+            ? await ContentTypeEnsure.EnsureTemplateAsync(
+                _contentTypeService, _templateService, _logger, articleType,
+                $"Article Page ({ThemeFolder})", ArticleTemplateAlias, userKey)
+            : null;
+
+        // With exactly one theme shipped, its template is what a NEW article defaults to. Same rule
+        // and same caveat as homePage: only ever replaces the bare "{alias}" stub an editor has not
+        // chosen against, never an editor's own default. Without it a newly created article keeps
+        // Umbraco's per-alias stub template, which has no view and renders nothing.
+        if (articleTemplateId.HasValue && ThemeExists(ThemeFolder))
+        {
+            IContentType freshArticle = _contentTypeService.Get(ArticlePageAlias) ?? articleType;
+            bool defaultIsStub = freshArticle.DefaultTemplate is null
+                || freshArticle.DefaultTemplate.Alias.Equals(ArticlePageAlias, StringComparison.OrdinalIgnoreCase);
+
+            if (defaultIsStub)
+            {
+                ITemplate? articleTemplate = freshArticle.AllowedTemplates?.FirstOrDefault(t => t.Id == articleTemplateId.Value);
+                if (articleTemplate is not null)
+                {
+                    freshArticle.SetDefaultTemplate(articleTemplate);
+                    Attempt<ContentTypeOperationStatus> defaultAttempt = await _contentTypeService.UpdateAsync(freshArticle, userKey);
+                    if (!defaultAttempt.Success)
+                    {
+                        _logger.LogWarning(
+                            "Failed to set {Template} as {Alias}'s default template: {Status}",
+                            ArticleTemplateAlias, ArticlePageAlias, defaultAttempt.Result);
+                    }
+                }
+            }
+        }
+
+        // homePage -> article. Uses the freshly resolved copy the same way
+        // EnsureHomePageTypeAsync does, so a homePage in-memory object that predates this boot's own
+        // writes is not the one saved.
+        IContentType? parentType = _contentTypeService.Get("homePage");
+        if (parentType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, parentType, ArticlePageAlias, userKey);
+        }
+
+        // article -> its own local Components folder (what PageComponentsFolderCreator then makes).
+        await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+            _contentTypeService, _logger, articleType, PageComponentsFolderAlias, userKey);
+
+        if (created)
+        {
+            _logger.LogInformation("Article page type ensured with the {Template} template.", ArticleTemplateAlias);
+        }
+
+        return articleTemplateId;
+    }
 
     // The notFoundPage type, its template, and the allow-list entry on homePage. Type and node are
     // theme-agnostic; the template is gated on the theme folder actually shipping a 404 view, so a

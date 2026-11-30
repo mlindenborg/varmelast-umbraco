@@ -22,6 +22,7 @@ public class PageComponentsFolderCreator : INotificationHandler<ContentPublished
     private static readonly HashSet<string> _pageAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         "homePage",
+        "varmelastArticlePage",
     };
 
     private const string ComponentsFolderAlias = "pageComponentsFolder";
