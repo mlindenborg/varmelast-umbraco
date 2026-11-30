@@ -21,21 +21,25 @@
 
     // Meta Data tab (SiteStructureBootstrapper.EnsureMetaDataTabsAsync - VU-2).
     //
-    // Each field is optional to an editor, so each has its own fall-through: Meta Title falls back to
-    // the page's own node name (never to an empty <title>), the description to nothing at all (an
-    // empty tag is worse than a missing one), and Meta Robots to the inherit walk in
-    // PublishedContentExtensions.EffectiveMetaRobots - "Inherit" means "take my nearest ancestor's
-    // explicit value", which null resolves to "no robots tag".
+    // Meta Title is deliberately not read here: the live page's head has no <meta name="title"> tag,
+    // and this layout renders the live page's head. The property still exists and the 404 page still
+    // uses it. Meta Description and Meta Keywords still feed the description/keywords and
+    // og:description tags below, and an unset one renders as the empty tag the live page emits rather
+    // than dropping the tag - a product-owner decision the story leaves open.
     //
-    // Meta Title is a <meta name="title"> tag, NOT visible page copy - the <title> element below is
-    // the visible part and is built separately.
-    string? metaTitleRaw = Model.Value<string>("metaTitle");
-    string metaTitle = Varmelast.Umbraco.Models.ThemeChrome.EffectiveMetaTitle(metaTitleRaw, Model.Name);
+    // Meta Robots falls through to DefaultMetaRobots below: the live page hard-codes "index, follow".
+    // EffectiveMetaRobots resolves "Inherit" up the ancestor chain, and null means "no explicit
+    // value", which is exactly when the default applies.
     string? metaDescription = Varmelast.Umbraco.Models.ThemeChrome.MetaDescription(
         Model.Value<string>("metaDescription"), fallback: null);
     string? metaKeywords = Model.Value<string>("metaKeywords");
     string? metaRobots = Model.EffectiveMetaRobots();
-    string? canonicalUrl = Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(Context.Request, Model.Url());
+    // The configured application URL wins when present so the canonical carries the public
+    // host behind the production proxy; locally it falls back to the request's own scheme and host.
+    string? canonicalUrl = Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(
+        Context.Request,
+        Model.Url(),
+        Varmelast.Umbraco.Models.ThemeChrome.ApplicationUrl(Context.RequestServices));
 
     // Header content (VU-35) - all of it lives on siteRoot's "Site Settings" tab, entered once and
     // shared with the footer (VU-36). Every value is optional: a blank one simply leaves its part out.
@@ -50,43 +54,53 @@
     string? contactEmailDisplay = contactEmail?.Replace("@", " (a) ");
     string currentUrl = Model.Url();
 
-    // The source's entrance animation is scoped to body.home, so the body carries the class too.
-    // True when this page IS the site's home page, not merely a page that links to it.
-    bool isHomePage = homePage is not null && Model.Id == homePage.Id;
+    // The live page's hard-coded robots value, used when no ancestor sets one explicitly.
+    const string DefaultMetaRobots = "index, follow";
 }
 <!doctype html>
-<html lang="en" class="no-js">
+@* The live page's <html>: xmlns, the "no-js" class Foundation removes (VU-40) and a lang that
+   follows the page culture - da by default, en under /en.
+
+   shortcut: the language is read off the URL path rather than from Umbraco's content culture,
+   because this site's content is still invariant and there is no culture on the node to read.
+   Switch to the content's culture when multilingual content actually exists (VU-6, VU-7). *@
+<html xmlns="http://www.w3.org/1999/xhtml" lang="@(currentUrl.TrimStart('/').StartsWith("en/", StringComparison.OrdinalIgnoreCase) ? "en" : "da")" class="no-js">
+@* The head, in the live page's own order and with its own tag set (VU-41). Every
+   tag the live page emits is emitted here, including the empty keywords/description and og:image
+   ones: the brief is identical output, and an empty meta tag is not the same thing to a parser as
+   a missing one. Dropping the empty ones is a product-owner decision the story explicitly leaves
+   open, so they stay for now.
+
+   <meta name="title"> (added by VU-2) is NOT emitted: the live page has no such tag. The Meta
+   Title property still exists and the 404 page still renders it. *@
 <head>
     <meta charset="utf-8"/>
+    <meta http-equiv="x-ua-compatible" content="ie=edge"/>
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
-    <title>@siteName | @Model.Name</title>
-    @* Meta Data tab (VU-2). <title> above stays name-based - it is the visible part; these are the
-       machine-readable equivalents. A null value simply omits its tag. *@
-    <meta name="title" content="@metaTitle"/>
-    @if (!string.IsNullOrWhiteSpace(metaDescription)) {
-        <meta name="description" content="@metaDescription"/>
-    }
-    @if (!string.IsNullOrWhiteSpace(metaKeywords)) {
-        <meta name="keywords" content="@metaKeywords"/>
-    }
-    @if (!string.IsNullOrWhiteSpace(metaRobots)) {
-        <meta name="robots" content="@metaRobots"/>
-    }
+    <title>@Varmelast.Umbraco.Models.ThemeChrome.DocumentTitle(siteName, Model.Name)</title>
+    <meta name="keywords" content="@(metaKeywords ?? string.Empty)"/>
+    <meta name="description" content="@(metaDescription ?? string.Empty)"/>
+    <meta name="robots" content="@(metaRobots ?? DefaultMetaRobots)"/>
     @if (!string.IsNullOrWhiteSpace(canonicalUrl)) {
         <link rel="canonical" href="@canonicalUrl"/>
     }
+    <meta property="og:title" content="@Varmelast.Umbraco.Models.ThemeChrome.DocumentTitle(siteName, Model.Name)"/>
+    <meta property="og:description" content="@(metaDescription ?? string.Empty)"/>
+    @* Empty on purpose: the live page's og:image is empty and no editor field feeds it. *@
+    <meta property="og:image" content=""/>
+    <meta property="og:url" content="@(canonicalUrl ?? string.Empty)"/>
     @* Apple touch icons and the shortcut icon, exactly as the live page's head declares them
        (VU-40). Same nine sizes and the same order. *@
-    <link rel="apple-touch-icon" sizes="57x57" href="~/assets/images/themes/icon57.png"/>
-    <link rel="apple-touch-icon" sizes="72x72" href="~/assets/images/themes/icon72.png"/>
-    <link rel="apple-touch-icon" sizes="76x76" href="~/assets/images/themes/icon76.png"/>
-    <link rel="apple-touch-icon" sizes="114x114" href="~/assets/images/themes/icon114.png"/>
-    <link rel="apple-touch-icon" sizes="120x120" href="~/assets/images/themes/icon120.png"/>
-    <link rel="apple-touch-icon" sizes="144x144" href="~/assets/images/themes/icon144.png"/>
-    <link rel="apple-touch-icon" sizes="152x152" href="~/assets/images/themes/icon152.png"/>
-    <link rel="apple-touch-icon" sizes="160x160" href="~/assets/images/themes/icon160.png"/>
-    <link rel="apple-touch-icon" sizes="180x180" href="~/assets/images/themes/icon180.png"/>
-    <link rel="shortcut icon" href="~/assets/images/themes/favicon.ico"/>
+    <link rel="apple-touch-icon" sizes="57x57" href="~/assets/images/themes/icon57.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="72x72" href="~/assets/images/themes/icon72.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="76x76" href="~/assets/images/themes/icon76.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="114x114" href="~/assets/images/themes/icon114.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="120x120" href="~/assets/images/themes/icon120.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="144x144" href="~/assets/images/themes/icon144.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="152x152" href="~/assets/images/themes/icon152.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="160x160" href="~/assets/images/themes/icon160.varmelast.png"/>
+    <link rel="apple-touch-icon" sizes="180x180" href="~/assets/images/themes/icon180.varmelast.png"/>
+    <link rel="shortcut icon" href="~/assets/images/themes/favicon.varmelast.ico"/>
     @* The live site's typeface: Fira Sans. *@
     <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,400i,500,500i,700,700i" rel="stylesheet"/>
     @* The live site's compiled stylesheet (VU-40), which carries the base layer, the Foundation
@@ -94,14 +108,17 @@
        the component rules below win for the classes they own - the two sheets style disjoint
        selectors, and the base-layer rules the theme used to carry were deleted once the compiled
        sheet turned out to provide them identically. See wwwroot/assets/README.md. *@
-    <link rel="stylesheet" href="~/assets/css/themes/app.varmelast.css"/>
+    <link rel="stylesheet" type="text/css" href="~/assets/css/themes/app.varmelast.css"/>
     @* Varmelast theme styles (VU-29). One stylesheet for the whole theme so every component shares
        the tokens in its :root block - a component adds its rules here rather than its own <link>. *@
-    <script>document.documentElement.className += ' js';</script>
-    <link rel="stylesheet" href="~/css/themes/varmelast.css"/>
+    <link rel="stylesheet" type="text/css" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
 </head>
-<body class="varmelast-page @(isHomePage ? "home" : null)" data-theme="varmelast">
+@* The live page's <body>: a class derived from the page's content type plus
+   data-theme="varmelast". The old "varmelast-page home" pair went with the base-layer rule that
+   consumed it (VU-40), so nothing drives it any more - which is also why the home page's own class
+   is not added until that page is done (VU-41). Renders with no class at all on a homePage today. *@
+<body class="@Varmelast.Umbraco.Models.ThemeChrome.BodyClass(Model.ContentType.Alias)" data-theme="varmelast">
     @* Inverse header (VU-35). Chrome, not a component: it renders on every page through this layout.
        Ported from the Sitecore design: Themes/src/layouts/base/header--inverse.html for the markup,
        Themes/src/sass/base/_header.scss for the styles. The source's grid classes are replaced with
@@ -179,7 +196,9 @@
        keeps <main> clear of the fixed header. It sits between the header and <main> so every section
        band below is capped at 1600px too, and each section's __inner is what constrains content to
        Foundation's 1370px. *@
-    <div class="varmelast-main-content">
+    @* The live page's .main-content - now the class the compiled stylesheet styles
+       (VU-40 brought it in; VU-41 makes the markup match). *@
+    <div class="main-content">
         <main>
             @RenderBody()
         </main>
