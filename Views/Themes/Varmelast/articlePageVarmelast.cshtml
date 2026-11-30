@@ -50,7 +50,9 @@
 
         <div class="grid-x grid-padding-x align-center" data-equalizer>
             <div class="large-3 cell">
-                @* Section navigation: VU-44. *@
+                @* Section navigation (VU-44). Renders nothing when the article's parent is the site
+                   home page, which leaves this cell empty and the grid aligned. *@
+                @await Html.PartialAsync("_VarmelastArticleNav", Model)
             </div>
             <div class="large-6 cell">
                 <div class="article__header" data-equalizer-watch>
