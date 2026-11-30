@@ -1,6 +1,7 @@
 @using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.PublishedContent
 @using Umbraco.Extensions
+@using Varmelast.Umbraco.Routing
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage
 @{
     // One layout per theme. This is the Varmelast theme's chrome - header, main, footer.
@@ -14,7 +15,10 @@
 
     // The real home page is a homePage child of siteRoot; siteRoot itself only redirects to it.
     IPublishedContent? homePage = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
-    string homeUrl = homePage?.Url() ?? "/";
+    // "/" is the home page: LanguageContentFinder resolves it to the homePage node, so the link uses
+    // "/" rather than the node's own /home path. The live site's home URL is "/" too, so nav links
+    // and the footer logo point at the same place.
+    string homeUrl = "/";
 
     // The live page's body class. "home" is the load-bearing one: the live stylesheet's
     // body.home{background:#f5f5f5} is what puts the grey under the whole home page, and that rule
@@ -60,7 +64,14 @@
     // shared with the footer (VU-36). Every value is optional: a blank one simply leaves its part out.
     MediaWithCrops? logo = siteRoot?.Value<MediaWithCrops>("logo");
     IEnumerable<Link> navigationLinks = siteRoot?.Value<IEnumerable<Link>>("navigationLinks") ?? Enumerable.Empty<Link>();
-    string? languageSwitchUrl = siteRoot?.Value<string>("languageSwitchUrl");
+    // The live site's language switch: EN/DA links that write the varmelast_dk#lang cookie and come
+    // straight back. Both are always shown, so the switch is a choice rather than a one-way door;
+    // the current one carries the "current" marker the nav links already use. The cookie is read
+    // here only to decide which of the two is current - the culture itself is resolved by
+    // LanguageContentFinder from the same cookie.
+    string currentLanguage = LanguageCookie.ToCode(
+        LanguageCookie.ToCulture(Context.Request.Cookies[LanguageCookie.Name]));
+
     string? contactName = siteRoot?.Value<string>("contactName");
     string[] addressLines = (siteRoot?.Value<string>("contactAddress") ?? string.Empty)
         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -191,10 +202,16 @@
                                rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
                         </li>
                     }
-                    @if (!string.IsNullOrWhiteSpace(languageSwitchUrl))
-                    {
-                        <li class="varmelast-header__lang"><a href="@languageSwitchUrl" lang="en" hreflang="en">EN</a></li>
-                    }
+                    @* A plain link cannot write a cookie, so each goes through the language controller, which writes
+                       it and redirects back. returnUrl keeps the visitor on the page they were reading. *@
+                    <li class="varmelast-header__lang">
+                        <a href="/language/en?returnUrl=@Uri.EscapeDataString(Context.Request.Path)" lang="en" hreflang="en"
+                           class="@(currentLanguage == "en" ? "current" : null)">EN</a>
+                    </li>
+                    <li class="varmelast-header__lang">
+                        <a href="/language/da?returnUrl=@Uri.EscapeDataString(Context.Request.Path)" lang="da" hreflang="da"
+                           class="@(currentLanguage == "da" ? "current" : null)">DA</a>
+                    </li>
                 </ul>
 
                 @if (!string.IsNullOrWhiteSpace(contactName) || addressLines.Length > 0 || !string.IsNullOrWhiteSpace(contactPhone) || !string.IsNullOrWhiteSpace(contactEmail))
