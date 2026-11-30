@@ -1,5 +1,6 @@
 @using Umbraco.Cms.Core.Models
 @using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
 @inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
 @{
     // Renders one varmelastPartnersComponent node (VU-33): a heading plus a repeatable set of partner
@@ -29,33 +30,57 @@
             {
                 string? partnerName = partner.Value<string>("partnerName");
                 MediaWithCrops? logo = partner.Value<MediaWithCrops>("logo");
-                Link? link = partner.Value<Link>("link");
 
-                // The design wraps each tile in a link, but a partner without one still renders its
-                // logo - so the anchor is optional rather than required.
+                // A Multi URL Picker stores a list even for one link, so it has to be read as one -
+                // reading it as a single Link always returns null, which is why the anchor silently
+                // disappeared from every tile. First link wins, exactly like the split media box's
+                // footer link.
+                Link? link = (partner.Value<IEnumerable<Link>>("link") ?? Enumerable.Empty<Link>()).FirstOrDefault();
+                bool hasLink = link is not null && !string.IsNullOrWhiteSpace(link.Url);
+
+                // The live markup carries each logo's own dimensions as img attributes and lets the
+                // browser scale it inside the tile, so the three partners' logos are served at their
+                // own sizes rather than one uniform crop width - the live site's are 162x140, 210x153
+                // and 841x239, and force-fitting all three to one width flattens their relative scale.
+                // Umbraco's media items carry exactly those same dimensions, so they are read back off
+                // the item and emitted as the attributes.
+                int? logoWidth = logo?.Value<int?>("umbracoWidth");
+                int? logoHeight = logo?.Value<int?>("umbracoHeight");
+
                 <div class="varmelast-partners__item">
-                    @if (link is not null && !string.IsNullOrWhiteSpace(link.Url))
+                    @* The design wraps each tile's logo in a link to the partner's own site. The live
+                       markup carries rel="noopener noreferrer" alongside target="_blank", which keeps
+                       the opener reference closed as well as blocking the referrer. *@
+                    @if (logo is not null)
                     {
-                        <a href="@link.Url" target="@link.Target" rel="@(link.Target == "_blank" ? "noopener" : null)">
-                            @if (logo is not null)
-                            {
-                                <img src="@logo.GetCropUrl(width: 300, quality: 80)" alt="@partnerName" class="varmelast-partners__logo"/>
-                            }
-                            else
-                            {
-                                <span class="varmelast-partners__name">@partnerName</span>
-                            }
-                        </a>
-                    }
-                    else
-                    {
-                        @if (logo is not null)
+                        if (hasLink)
                         {
-                            <img src="@logo.GetCropUrl(width: 300, quality: 80)" alt="@partnerName" class="varmelast-partners__logo"/>
+                            <a href="@link!.Url"
+                               target="@(string.IsNullOrWhiteSpace(link!.Target) ? "_blank" : link.Target)"
+                               rel="@(string.IsNullOrWhiteSpace(link.Target) || link.Target == "_blank" ? "noopener noreferrer" : null)">
+                                <img src="@logo.Url()" width="@logoWidth" height="@logoHeight"
+                                     alt="@partnerName" class="varmelast-partners__logo"/>
+                            </a>
                         }
                         else
                         {
-                            <span class="varmelast-partners__name">@partnerName</span>
+                            <img src="@logo.Url()" width="@logoWidth" height="@logoHeight"
+                                 alt="@partnerName" class="varmelast-partners__logo"/>
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(partnerName))
+                    {
+                        @* Logo is mandatory on the content type, so this only guards an editor leaving
+                           it blank. Plain text, not a styled element - the design has no name node. *@
+                        if (hasLink)
+                        {
+                            <a href="@link!.Url"
+                               target="@(string.IsNullOrWhiteSpace(link!.Target) ? "_blank" : link.Target)"
+                               rel="@(string.IsNullOrWhiteSpace(link.Target) || link.Target == "_blank" ? "noopener noreferrer" : null)">@partnerName</a>
+                        }
+                        else
+                        {
+                            @partnerName
                         }
                     }
                 </div>
