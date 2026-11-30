@@ -40,6 +40,19 @@
     --vl-header-logo-width: 180px; /* $vl-header-logo-v1-width */
     --vl-header-logo-width-small: 150px; /* $vl-header-logo-v1-width-small */
     --vl-header-logo-height: 28px; /* $vl-header-logo-v1-height */
+    --vl-grey-dark-xl: #444444; /* $vl-grey-dark-xl */
+    --vl-green-light: #E5F2FA; /* $vl-green-light */
+    --vl-blue-light: #CED5DF; /* $vl-blue-light */
+    --vl-global-link-color: #000000; /* $vl-global-link-color = $vl-black */
+
+    /* split box (VU-30) */
+    --vl-split-box-background: #F5F5F5; /* $vl-split-box-background = $vl-grey-light */
+    --vl-smb-bg: #ffffff; /* $vl-smb-bg = $vl-white */
+    --vl-smb-bg-secondary: var(--vl-green-light); /* $vl-smb-bg-secondary = $vl-green-light */
+    --vl-smb-bg-tertiary: var(--vl-blue-light); /* $vl-smb-bg-tertiary = $vl-blue-light */
+    --vl-smb-label-color: var(--vl-grey-dark-xl); /* $vl-smb-label-color = $vl-grey-dark-xl */
+    --vl-smb-p-color: var(--vl-grey-dark-xl); /* $vl-smb-p-color = $vl-grey-dark-xl */
+    --vl-fact-box-subheader-color: var(--vl-grey-dark-xl); /* $vl-fact-box-subheader-color */
     --vl-hero-text-color: var(--vl-white);
     --vl-hero-link-color: var(--vl-green);
     --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
@@ -716,4 +729,207 @@ body.home {
 /* The source's html.nav-is-active page lock. */
 .nav-is-active .varmelast-header {
     overflow: visible;
+}
+
+/* ---------------------------------------------------------------- split box (VU-30)
+   Sources: components/_split-box.scss, _split-media-box.scss, _fact-box.scss, and the
+   arrow-unordered-list mixin from abstracts/mixins/_index.scss. Ported. The source's Foundation
+   grid classes are replaced with plain CSS, rem-calc(n) becomes n/16 rem, and breakpoint() becomes
+   plain media queries (small only 759px, medium only 760-1023px).
+
+   The column count is derived from the child count via data-columns, so 2 children give half/half
+   and 4 give quarters - the source's three separate HTML files are that one component.
+
+   Not ported:
+   - the wow/motion-ui entrance animation, same reason as the hero: it hides content until JS runs
+   - the source's __footer a.icon-lock treatment: the __footer itself IS ported below, but nothing
+     in the live markup adds icon-lock to a footer link, and it only exists to hang a lock icon off
+     a link type the site does not use
+   - --primary: the live css styles only --secondary and --tertiary, so a card marked --primary in the
+     live markup is simply unstyled. No option for a class that styles nothing.
+   - ~120 lines of vue-form-wizard / fd-form CSS that leaked into _split-media-box.scss, unrelated to
+     this component
+
+   The source's breakpoint() row margins (.cell:nth-child(n) & { margin-bottom: 30px }) are also not
+   repeated here: the grid's gap already supplies them, so re-adding them would double the row
+   spacing. The source needed them because Foundation's grid has no row gap. */
+
+/* The grey band spans the viewport; __inner is the source's grid-container that caps the content. */
+.varmelast-split-box {
+    background: var(--vl-split-box-background);
+    padding: 4.6875rem 0 0; /* rem-calc(75 0 0 0) */
+}
+
+/* The source's --padding-bottom modifier. The first pass dropped it because no file in the source's
+   layouts/ applies it - but the live home page does, on the quarter box, so it is a checkbox. */
+.varmelast-split-box--padding-bottom {
+    padding-bottom: 4.6875rem; /* rem-calc(75) */
+}
+
+.varmelast-split-box__inner {
+    display: grid;
+    gap: 30px;
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
+    margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
+}
+
+.varmelast-split-box__inner[data-columns="2"] {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.varmelast-split-box__inner[data-columns="4"] {
+    grid-template-columns: repeat(4, 1fr);
+}
+
+/* breakpoint(medium only) */
+@media (min-width: 760px) and (max-width: 1023px) {
+    .varmelast-split-box {
+        padding: 3.75rem 0 0; /* rem-calc(60 0 0 0) */
+    }
+}
+
+/* breakpoint(small only) - one box per row, which is what stacks the columns */
+@media (max-width: 759px) {
+    .varmelast-split-box {
+        padding: 2.5rem 0 1.875rem; /* rem-calc(40 0 30 0) */
+    }
+
+    .varmelast-split-box--padding-bottom {
+        padding-bottom: 2.5rem; /* rem-calc(40) */
+    }
+
+    .varmelast-split-box__inner {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ---------------------------------------------------------------- split media box */
+
+.varmelast-split-media-box {
+    position: relative; /* the source's: it anchors the absolutely-positioned __footer */
+    background: var(--vl-smb-bg);
+}
+
+.varmelast-split-media-box--secondary {
+    background: var(--vl-smb-bg-secondary);
+}
+
+.varmelast-split-media-box--tertiary {
+    background: var(--vl-smb-bg-tertiary);
+}
+
+.varmelast-split-media-box__header img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.varmelast-split-media-box__body {
+    padding: 1.875rem; /* rem-calc(30) */
+}
+
+.varmelast-split-media-box__body small {
+    display: block;
+    margin-bottom: 0.625rem; /* rem-calc(10) */
+    text-transform: uppercase;
+    color: var(--vl-smb-label-color);
+}
+
+.varmelast-split-media-box__body h2 {
+    margin-bottom: 1.25rem; /* rem-calc(20) */
+}
+
+.varmelast-split-media-box__body p {
+    margin-bottom: 0.9375rem; /* rem-calc(15) */
+    color: var(--vl-smb-p-color);
+}
+
+/* The source's .split-box--quarter & override: tighter type inside a 4-up row */
+.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body h2 {
+    font-size: 1.125rem; /* rem-calc(18) */
+    margin-bottom: 0.9375rem; /* rem-calc(15) */
+}
+
+.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body p {
+    margin-bottom: 0.625rem; /* rem-calc(10) */
+    font-size: 0.875rem; /* rem-calc(14) */
+}
+
+/* ---------------------------------------------------------------- the shared arrow link list
+   The source's arrow-unordered-list mixin, included by both inner box types. Written once against
+   both selectors because the mixin is identical in both files and duplicating ~10 lines of it would
+   drift apart the moment one changes.
+
+   shortcut: the arrow background-image still points at the source's /assets/images/themes path,
+   because theme image assets have no home yet - the media-import story owns placing them. Until
+   then the links render with the mixin's 35px left padding as a plain indent, so they stay legible
+   rather than broken. */
+
+.varmelast-split-media-box__body ul,
+.varmelast-fact-box ul {
+    margin: 0;
+    list-style: none;
+}
+
+.varmelast-split-media-box__body ul a,
+.varmelast-fact-box ul a {
+    display: block;
+    padding: 0.75rem 0 0.5rem 2.1875rem; /* rem-calc(12 0 8 35) */
+    font-weight: 500;
+    font-size: 0.875rem; /* rem-calc(14) */
+    color: var(--vl-global-link-color);
+    position: relative;
+    background-image: url('/assets/images/themes/arrow-right-blue.svg');
+    background-repeat: no-repeat;
+    background-position: left 11px;
+}
+
+/* rem-calc(20) - listed after the mixin's margin: 0 so it wins, exactly as the source does */
+.varmelast-split-media-box__body ul {
+    margin-bottom: 1.25rem;
+}
+
+/* ---------------------------------------------------------------- fact box */
+
+.varmelast-fact-box h5 {
+    font-weight: normal;
+    color: var(--vl-fact-box-subheader-color);
+    margin-bottom: 1.875rem; /* rem-calc(30) */
+}
+
+/* breakpoint(small only) */
+@media (max-width: 759px) {
+    .varmelast-fact-box {
+        margin-bottom: 3.125rem; /* rem-calc(50) */
+    }
+}
+/* The source's __footer: a single link pinned to the bottom of a card that is taller than its
+   content. The grid stretches both cells to the row height, which is what the source's equalizer
+   did, so the absolute pinning still lands on the card's bottom edge.
+
+   The source's __footer a.icon-lock treatment is NOT ported: nothing in the live markup adds
+   icon-lock to a footer link, and it only exists to hang a lock icon off a link type the site does
+   not use. */
+.varmelast-split-media-box__footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0 30px 30px;
+}
+
+.varmelast-split-media-box__footer a {
+    font-weight: 500;
+    font-size: 14px;
+    line-height: 20px;
+    position: relative;
+    display: inline-block;
+}
+
+/* breakpoint(small only) - the source returns the footer to the flow. */
+@media (max-width: 759px) {
+    .varmelast-split-media-box__footer {
+        position: static;
+    }
 }

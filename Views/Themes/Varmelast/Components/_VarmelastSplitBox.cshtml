@@ -1,0 +1,30 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Renders one varmelastSplitBoxComponent node (VU-30): a section wrapper whose children are the
+    // boxes inside it. The source ships this as three separate HTML files (split-box, split-box-6-6,
+    // split-box-3-3-3-3), but they are the same component with a different child count - 2 children
+    // gives half/half, 4 gives quarters. So the column count is derived, not chosen, and an editor
+    // builds any shape by adding children.
+    //
+    // Children() is the v18 method form (scaffolding doc section 12). Each child renders through its
+    // own partial, so a new box kind is one new child type plus one map entry - never a new section.
+    //
+    // The __inner div is the source's grid-container: the grey band spans the full viewport while the
+    // content inside it is capped at Foundation's $global-width. Same split as key figures.
+    var children = Model.Children().ToList();
+
+    // The source's --padding-bottom modifier, which the live home page applies to the quarter box.
+    bool addBottomPadding = Model.Value<bool>("addBottomPadding");
+}
+@if (children.Count > 0)
+{
+    <section class="varmelast-split-box@(addBottomPadding ? " varmelast-split-box--padding-bottom" : null)">
+        <div class="varmelast-split-box__inner" data-columns="@children.Count">
+            @foreach (IPublishedContent child in children)
+            {
+                @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)
+            }
+        </div>
+    </section>
+}
