@@ -637,57 +637,61 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     private async Task<IContentType?> EnsureSplitBoxComponentTypeAsync(Guid userKey)
     {
         IContentType? existing = _contentTypeService.Get("varmelastSplitBoxComponent");
-        if (existing is not null)
+
+        // The children are ensured below, NOT inside a create-only block: an install whose section
+        // already exists must still get them, because that is the only path that heals a property onto
+        // them. Returning early here on an existing section is what kept columnWidth off the two
+        // child types after this story - the section existed, so neither child method ever ran.
+        if (existing is null)
         {
-            return existing;
-        }
+            // The source's --padding-bottom modifier. Checked the live site's own markup and stylesheet
+            // for this: the quarter box carries it, so unlike a modifier nothing uses, this one is real.
+            IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
 
-        // The source's --padding-bottom modifier. Checked the live site's own markup and stylesheet
-        // for this: the quarter box carries it, so unlike a modifier nothing uses, this one is real.
-        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
-            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
-
-        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
-        if (trueFalse is not null)
-        {
-            propertyGroup.PropertyTypes!.Add(
-                new PropertyType(_shortStringHelper, trueFalse, "addBottomPadding") { Name = "Add bottom padding" });
-        }
-
-        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
-            _contentTypeService,
-            _logger,
-            new ContentType(_shortStringHelper, -1)
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            if (trueFalse is not null)
             {
-                Alias = "varmelastSplitBoxComponent",
-                Name = "Split Box (Varmelast)",
-                Icon = "icon-layout",
-                AllowedAsRoot = false,
-                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
-            },
-            userKey);
+                propertyGroup.PropertyTypes!.Add(
+                    new PropertyType(_shortStringHelper, trueFalse, "addBottomPadding") { Name = "Add bottom padding" });
+            }
 
-        if (created is null)
-        {
-            return null;
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = "varmelastSplitBoxComponent",
+                    Name = "Split Box (Varmelast)",
+                    Icon = "icon-layout",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the varmelastSplitBoxComponent content type.");
         }
 
         IContentType? mediaBoxType = await EnsureSplitMediaBoxComponentTypeAsync(userKey);
         if (mediaBoxType is not null)
         {
             await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
-                _contentTypeService, _logger, created, mediaBoxType.Alias, userKey);
+                _contentTypeService, _logger, existing, mediaBoxType.Alias, userKey);
         }
 
         IContentType? factBoxType = await EnsureFactBoxComponentTypeAsync(userKey);
         if (factBoxType is not null)
         {
             await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
-                _contentTypeService, _logger, created, factBoxType.Alias, userKey);
+                _contentTypeService, _logger, existing, factBoxType.Alias, userKey);
         }
 
-        _logger.LogInformation("Created the varmelastSplitBoxComponent content type.");
-        return created;
+        return existing;
     }
 
     // The source's split-media-box: a white card with an optional image above, and a label, heading,
@@ -698,6 +702,8 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         IContentType? existing = _contentTypeService.Get("varmelastSplitMediaBoxComponent");
         if (existing is not null)
         {
+            // See the fact box below for why this heals rather than only defining on create.
+            await EnsureSplitBoxColumnWidthAsync(existing, userKey);
             return existing;
         }
 
@@ -735,6 +741,33 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             // no link list at all.
             propertyGroup.PropertyTypes!.Add(
                 new PropertyType(_shortStringHelper, link, "footerLink") { Name = "Footer Link (pinned to the bottom)" });
+        }
+
+        // Which column this box occupies. The live row is a real 12-column Foundation grid with per-child
+        // spans - the quarter row is large-6 medium-12 / large-3 medium-6 / large-3 medium-6 - so the span
+        // belongs on the child, not on the section. One shared data type serves both child box types, so
+        // an editor sees the same list for either and the two cannot drift.
+        string[] columnWidthOptions =
+        [
+            "large-3 medium-6",  // quarter: four across
+            "large-4 medium-6",  // third: three across
+            "large-6 medium-6",  // half: two across, and the default
+            "large-6 medium-12", // half on desktop but full on tablet: the quarter row's first box
+            "large-8 medium-12", // two thirds
+            "large-12 medium-12" // full width
+        ];
+        IDataType? columnWidthType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Split Box Column Width", "Umbraco.DropDown.Flexible",
+            columnWidthOptions, multiple: false, userKey);
+
+        if (columnWidthType is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, columnWidthType, "columnWidth")
+                {
+                    Name = "Column width",
+                });
         }
 
         // The source's --secondary / --tertiary modifiers, as an explicit choice rather than three
@@ -780,6 +813,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         IContentType? existing = _contentTypeService.Get("varmelastFactBoxComponent");
         if (existing is not null)
         {
+            // Heal the column-width dropdown onto a type seeded before it existed, for the same
+            // reason the key-figures icons are healed: the create path is otherwise the only place
+            // the property is defined, and an existing type would never gain it.
+            await EnsureSplitBoxColumnWidthAsync(existing, userKey);
             return existing;
         }
 
@@ -806,6 +843,23 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 new PropertyType(_shortStringHelper, link, "links") { Name = "Links" });
         }
 
+        // The same column-width dropdown the media box uses, so a fact box and a media box in the
+        // same row are sized by one shared list rather than two that can drift.
+        IDataType? columnWidthType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Split Box Column Width", "Umbraco.DropDown.Flexible",
+            ["large-3 medium-6", "large-4 medium-6", "large-6 medium-6", "large-6 medium-12", "large-8 medium-12", "large-12 medium-12"],
+            multiple: false, userKey);
+
+        if (columnWidthType is not null)
+        {
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, columnWidthType, "columnWidth")
+                {
+                    Name = "Column width",
+                });
+        }
+
         var componentType = new ContentType(_shortStringHelper, -1)
         {
             Alias = "varmelastFactBoxComponent",
@@ -824,6 +878,28 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return created;
+    }
+
+    // Adds the column-width dropdown to an existing split-box child type. Idempotent:
+    // EnsureContentTypePropertyAsync returns early for a property that is already there, so this only
+    // does work on an install that predates the dropdown.
+    private async Task EnsureSplitBoxColumnWidthAsync(IContentType childType, Guid userKey)
+    {
+        IDataType? columnWidthType = await ContentTypeEnsure.EnsureValueListDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, _logger,
+            "Split Box Column Width", "Umbraco.DropDown.Flexible",
+            ["large-3 medium-6", "large-4 medium-6", "large-6 medium-6", "large-6 medium-12", "large-8 medium-12", "large-12 medium-12"],
+            multiple: false, userKey);
+
+        if (columnWidthType is null)
+        {
+            _logger.LogWarning("Could not resolve the Split Box Column Width data type - skipping the column-width property.");
+            return;
+        }
+
+        await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+            _contentTypeService, _shortStringHelper, _logger, childType,
+            "content", "columnWidth", "Column width", columnWidthType, userKey);
     }
 
     // ---------------------------------------------------------------------------------------------
