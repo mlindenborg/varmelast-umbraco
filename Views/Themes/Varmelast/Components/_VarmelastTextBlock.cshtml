@@ -1,0 +1,22 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's text block (VU-49): the reference page's second, empty article__body, made
+    // into a component. An editor inserts one to add further text in the same wrapper and styling as
+    // the main body, before or after other components.
+    //
+    // The wrapper is always rendered, even with an empty text - that is what makes the source's empty
+    // box reproducible. The compiled sheet gives every .article__body its own padding and margin
+    // (padding-top 1.875rem / padding-bottom 3.75rem / margin-bottom 1rem at the desktop breakpoint,
+    // and a different set below it), so an empty block is not inert: it is the spacing between the
+    // body and whatever follows it. The components that DO suppress their empty box - the fact box
+    // (VU-48) and the split text box - are guarded because their story said to guard them; this one's
+    // does not, and AC1 asks for "a div.article__body with the editor's HTML unchanged".
+    //
+    // No CSS rule depends on the wrapper's position, which is what VU-49's empty-block decision
+    // checked - no .article__body + ... and no :last-child anywhere in the compiled sheet.
+    string? text = Model.Value<string>("text");
+}
+<div class="article__body">
+    @Html.Raw(text)
+</div>

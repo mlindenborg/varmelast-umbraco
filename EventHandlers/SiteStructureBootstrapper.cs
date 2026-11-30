@@ -82,6 +82,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // The components, and the child items a section is built from.
         "varmelastCalloutComponent",
         "varmelastArticleFactBoxComponent",
+        "varmelastTextBlockComponent",
         "varmelastHeroComponent",
         "varmelastPartnersComponent",
         "varmelastPartnerItem",
@@ -169,6 +170,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // Fact box (VU-48). Registers itself into the main picker, so it runs here for the same
         // reason the callout does: the picker's data type has to exist first.
         await EnsureArticleFactBoxComponentTypeAsync(userKey);
+
+        // Text block (VU-49). Also a main-picker component, so it runs here for the same reason.
+        await EnsureTextBlockComponentTypeAsync(userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
@@ -1880,6 +1884,64 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastArticleFactBoxComponent", PageComponentsFolderAlias, userKey);
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastArticleFactBoxComponent", GlobalComponentsFolderAlias, userKey);
+        await EnsureComponentPickableInAsync(existing, ArticleMainPickerName, userKey);
+
+        return existing;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Text Block (VU-49)
+    // ---------------------------------------------------------------------------------------------
+
+    // The article page's text block: the second, empty article__body the reference page carries
+    // between the body and the fact box, made into a component so an editor can insert further text
+    // in the same wrapper and styling as the main body, before or after other components.
+    //
+    // One rich-text field and nothing else. Also a main-picker component, so it does not reach the
+    // sidebar picker (mirror of the fact box's reasoning).
+    private async Task<IContentType?> EnsureTextBlockComponentTypeAsync(Guid userKey)
+    {
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        if (richText is null)
+        {
+            _logger.LogWarning("Could not resolve the Rich Text data type - skipping the text block component.");
+            return null;
+        }
+
+        IContentType? existing = _contentTypeService.Get("varmelastTextBlockComponent");
+        if (existing is null)
+        {
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            // Output unchanged, same as the callout's and the fact box's text: the wrapper is
+            // _VarmelastTextBlock's, the inside is whatever the editor typed.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, richText, "text") { Name = "Text" });
+
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = "varmelastTextBlockComponent",
+                    Name = "Text Block (Varmelast)",
+                    Icon = "icon-document",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the varmelastTextBlockComponent content type.");
+        }
+
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastTextBlockComponent", PageComponentsFolderAlias, userKey);
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastTextBlockComponent", GlobalComponentsFolderAlias, userKey);
         await EnsureComponentPickableInAsync(existing, ArticleMainPickerName, userKey);
 
         return existing;
