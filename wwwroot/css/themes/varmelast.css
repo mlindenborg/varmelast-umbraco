@@ -1011,10 +1011,14 @@ body.home {
     padding-bottom: 5rem; /* rem-calc(80) */
 }
 
+/* No gap, unlike the split box. The split box's grid carries grid-padding-x, which pads each cell
+   and so leaves a 30px gutter between them; this component's grid does not, so the image cell and
+   the white text card sit flush against each other - which is the design: the card abuts the photo
+   with nothing between them. The only spacing below the medium breakpoint is the source's own
+   __image margin-bottom, further down. */
 .varmelast-split-text-box__inner {
     display: grid;
     grid-template-columns: 1fr;
-    gap: 30px;
     max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px; /* $vl-grid-container-padding */
