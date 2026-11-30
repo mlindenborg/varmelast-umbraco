@@ -388,8 +388,9 @@ body.home {
    Not ported:
    - the entrance animation (motion-ui + WOW.js + an IE10 fallback), for the same reason
      as the hero: it hides the content until images load
-   - __item-icon, an icon slot above each figure - no icon property exists on the
-     content type and the live figures appear to be number + caption only */
+   - responsive-embed's embed/iframe/object/video rule, which only matters for a video dropped into
+     the icon slot. An icon is a background image from a media picker, so nothing can ever put a
+     child element in there. */
 
 .varmelast-key-figures {
     background: var(--vl-grey-dark); /* $vl-key-figures-background */
@@ -430,6 +431,22 @@ body.home {
     background: var(--vl-white);
     text-align: center;
     padding: 5rem 0; /* rem-calc(80 0) */
+}
+
+/* The source's __item-icon: the SVG above each figure. It is Foundation's
+   responsive-embed(widescreen) box, which is what gives it height:0 plus a percentage
+   padding-bottom, with the picture contained inside it. The source then overrides both of
+   that mixin's values with its own (30px margin, 37% padding), which are the last two
+   declarations below and the ones that win - exactly as the live stylesheet resolves them. */
+.varmelast-key-figures__icon {
+    position: relative;
+    height: 0;
+    overflow: hidden;
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    margin-bottom: 1.875rem; /* rem-calc(30), overriding the mixin's rem-calc(16) */
+    padding-bottom: 37%; /* overriding the mixin's widescreen 56.25% */
 }
 
 /* The source's __item h2. */
