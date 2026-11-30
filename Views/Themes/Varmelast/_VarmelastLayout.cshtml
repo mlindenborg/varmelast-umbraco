@@ -77,11 +77,13 @@
     }
     @* Varmelast theme styles (VU-29). One stylesheet for the whole theme so every component shares
        the tokens in its :root block - a component adds its rules here rather than its own <link>. *@
+    @* The live site's typeface: Fira Sans, with the same stack fallback as the theme's body rule. *@
+    <link href="https://fonts.googleapis.com/css?family=Fira+Sans:400,400i,500,500i,700,700i" rel="stylesheet"/>
     <script>document.documentElement.className += ' js';</script>
     <link rel="stylesheet" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
 </head>
-<body class="@(isHomePage ? "home" : null)">
+<body class="varmelast-page @(isHomePage ? "home" : null)" data-theme="varmelast">
     @* Inverse header (VU-35). Chrome, not a component: it renders on every page through this layout.
        Ported from the Sitecore design: Themes/src/layouts/base/header--inverse.html for the markup,
        Themes/src/sass/base/_header.scss for the styles. The source's grid classes are replaced with
@@ -155,9 +157,15 @@
         </div>
     </header>
 
-    <main>
-        @RenderBody()
-    </main>
+    @* The live site's .main-content: the 1600px cap on the whole page column, and the offset that
+       keeps <main> clear of the fixed header. It sits between the header and <main> so every section
+       band below is capped at 1600px too, and each section's __inner is what constrains content to
+       Foundation's 1370px. *@
+    <div class="varmelast-main-content">
+        <main>
+            @RenderBody()
+        </main>
+    </div>
 
     <footer>
         <p>&copy; @DateTime.UtcNow.Year @siteName</p>
