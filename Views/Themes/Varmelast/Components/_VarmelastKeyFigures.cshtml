@@ -16,6 +16,10 @@
         .ToList();
 }
 <section class="varmelast-key-figures">
+    @* Two __inner blocks, matching the live markup's two grid-containers: one wrapping the heading
+       row, one wrapping the cards row. They are separate block boxes in the source, so a heading and
+       a card are never inside the same constrained box - collapsing them into one changes where the
+       card row starts and what sits between the two rows. *@
     <div class="varmelast-key-figures__inner">
         @if (!string.IsNullOrWhiteSpace(heading))
         {
@@ -25,8 +29,10 @@
         {
             <p class="varmelast-key-figures__intro">@introText</p>
         }
-        @if (figures.Count > 0)
-        {
+    </div>
+    @if (figures.Count > 0)
+    {
+        <div class="varmelast-key-figures__inner">
             <ul class="varmelast-key-figures__list">
                 @foreach (var figure in figures)
                 {
@@ -46,6 +52,6 @@
                     </li>
                 }
             </ul>
-        }
-    </div>
+        </div>
+    }
 </section>
