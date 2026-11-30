@@ -45,8 +45,9 @@
 
 <article class="article">
     <div class="grid-container">
-        @* The breadcrumb row is VU-45 - a partial rendered here, full width above the three
-           columns and hidden below the large breakpoint. *@
+        @* The breadcrumb row (VU-45), full width above the three columns and hidden below the large
+           breakpoint. *@
+        @await Html.PartialAsync("_VarmelastBreadcrumbs", Model)
 
         <div class="grid-x grid-padding-x align-center" data-equalizer>
             <div class="large-3 cell">
