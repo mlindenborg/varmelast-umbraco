@@ -54,6 +54,13 @@
     string? contactEmailDisplay = contactEmail?.Replace("@", " (a) ");
     string currentUrl = Model.Url();
 
+    // The footer's own menu (VU-36). Separate from navigationLinks, which drives the header: these
+    // are the footer's links (Cookies, Kontakt on the live site), not the site navigation. A Multi URL
+    // Picker stores a list even for one entry, so it is read as one - reading it as a single Link
+    // always returns null, which is how the partner tiles' links silently vanished (VU-33).
+    IEnumerable<Link> footerMenuLinks =
+        siteRoot?.Value<IEnumerable<Link>>("footerMenu") ?? Enumerable.Empty<Link>();
+
     // The live page's hard-coded robots value, used when no ancestor sets one explicitly.
     const string DefaultMetaRobots = "index, follow";
 }
@@ -204,8 +211,74 @@
         </main>
     </div>
 
-    <footer>
-        <p>&copy; @DateTime.UtcNow.Year @siteName</p>
+    @* The site footer (VU-36). Chrome, not a component: it renders on every page through this layout,
+       outside .main-content exactly as the live page has it.
+
+       Ported from base/_footer.scss and the live footer markup. The contact block is the same
+       "Site Settings" data the header already reads (VU-35), so an editor enters the address once and
+       both places show it; the menu is its own link list on that tab because the footer's links are
+       not the header's navigation.
+
+       The source puts the logo in a CSS background-image span; this uses an <img> fed by the same
+       media pick as the header, for the same reason the header does - it stays editable and has alt
+       text rather than a decorative background. The .footer__logo box keeps the source's dimensions,
+       so the two render identically. *@
+    <footer class="varmelast-footer">
+        <div class="varmelast-footer__inner">
+            <div class="varmelast-footer__row">
+                <div class="varmelast-footer__contact">
+                    @* The live markup's h3 is the site name, then the address block. *@
+                    <h3>@siteName</h3>
+                    @if (addressLines.Length > 0 || !string.IsNullOrWhiteSpace(contactPhone) || !string.IsNullOrWhiteSpace(contactEmail))
+                    {
+                        <p>
+                            @foreach (string line in addressLines)
+                            {
+                                @line <br/>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(contactPhone))
+                            {
+                                <text>Telefon: @contactPhone,</text>
+                                <br/>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(contactEmail))
+                            {
+                                <text>E-mail: </text>
+                                <a href="mailto:@contactEmail">@contactEmail</a>
+                            }
+                        </p>
+                    }
+                </div>
+
+                <div class="varmelast-footer__menu">
+                    <ul>
+                        @foreach (Link link in footerMenuLinks)
+                        {
+                            <li>
+                                <a href="@link.Url" target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
+                                   rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
+                            </li>
+                        }
+                    </ul>
+                </div>
+            </div>
+
+            @* The live markup's second row, aligned right (Foundation's align-right). *@
+            <div class="varmelast-footer__row varmelast-footer__row--right">
+                <div class="varmelast-footer__logo">
+                    <a href="@homeUrl">
+                        @if (logo is not null)
+                        {
+                            <img src="@logo.Url()" alt="@siteName"/>
+                        }
+                        else
+                        {
+                            <span class="varmelast-footer__name">@siteName</span>
+                        }
+                    </a>
+                </div>
+            </div>
+        </div>
     </footer>
 
     @* The theme's own burger-menu script (VU-35), unchanged. It is deferred, so it runs after the

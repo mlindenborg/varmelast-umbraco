@@ -33,6 +33,12 @@
     --vl-header-logo-width: 180px; /* $vl-header-logo-v1-width */
     --vl-header-logo-width-small: 150px; /* $vl-header-logo-v1-width-small */
     --vl-header-logo-height: 28px; /* $vl-header-logo-v1-height */
+    --vl-header-logo-width-small-footer: 150px; /* $vl-header-logo-v1-width-small-footer */
+    /* footer (VU-36) */
+    --vl-footer-bg: #ffffff; /* $vl-footer-bg = $vl-white */
+    --vl-footer-menu-color: #444444; /* $vl-footer-menu-color = $vl-grey-dark-xl */
+    --vl-footer-menu-color-hover: #111111; /* the source's darken($vl-footer-menu-color, 20%) */
+    --vl-footer-border-color: #E3E3E3; /* the source's literal border-top colour */
     --vl-grey-dark-xl: #444444; /* $vl-grey-dark-xl */
     --vl-green-light: #E5F2FA; /* $vl-green-light */
     --vl-blue-light: #CED5DF; /* $vl-blue-light */
@@ -1033,5 +1039,116 @@
         width: 100%;
         height: auto;
         margin-bottom: 1.25rem; /* rem-calc(20) */
+    }
+}
+
+/* ---------------------------------------------------------------- footer (VU-36)
+   Source: base/_footer.scss. The live stylesheet resolves these identically:
+   .footer{background:#fff;margin-top:90px;padding-top:90px;border-top:1px solid #e3e3e3}
+   .footer__contact p{font-size:1.125rem}
+   .footer__logo{width:180px;height:28px;margin-bottom:80px;float:right}
+
+   The source's grid is Foundation's grid-x with large-4 / large-2 / large-3 cells and align-right,
+   so the row is a real 12-column grid and the logo row is pushed to the end. rem-calc(n) becomes
+   n/16 rem; breakpoint() becomes plain media queries (small only 759px, this project's medium being
+   760px).
+
+   The logo box keeps the source's dimensions and float, but holds an <img> rather than the source's
+   CSS background-image span - the same call the header made, so an editor's media pick drives it and
+   the logo carries alt text. */
+
+.varmelast-footer {
+    background: var(--vl-footer-bg); /* $vl-footer-bg = $vl-white */
+    margin-top: 5.625rem; /* rem-calc(90) - the gap above the footer */
+    padding-top: 5.625rem; /* rem-calc(90) */
+    border-top: 1px solid var(--vl-footer-border-color);
+}
+
+/* The source's grid-container: caps the footer's content while the band spans the viewport. */
+.varmelast-footer__inner {
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
+    margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
+}
+
+.varmelast-footer__row {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+}
+
+.varmelast-footer__contact {
+    grid-column: span 4; /* the source's large-4 */
+    margin-bottom: 2.8125rem; /* rem-calc(45) */
+}
+
+.varmelast-footer__contact p {
+    font-size: 1.125rem; /* rem-calc(18) */
+}
+
+.varmelast-footer__menu {
+    grid-column: span 2; /* the source's large-2 */
+    margin-top: 2.5rem; /* rem-calc(40) */
+}
+
+.varmelast-footer__menu ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.varmelast-footer__menu li {
+    display: block;
+}
+
+.varmelast-footer__menu a {
+    color: var(--vl-footer-menu-color);
+}
+
+.varmelast-footer__menu a:hover,
+.varmelast-footer__menu a:focus {
+    color: var(--vl-footer-menu-color-hover); /* the source's darken(..., 20%) */
+}
+
+/* The source's large-3 align-right row: a flex end-push rather than a third span of a grid. */
+.varmelast-footer__row--right {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.varmelast-footer__logo {
+    position: relative;
+    width: var(--vl-header-logo-width); /* $vl-header-logo-v1-width */
+    height: var(--vl-header-logo-height); /* $vl-header-logo-v1-height */
+    margin-bottom: 5rem; /* rem-calc(80) */
+}
+
+.varmelast-footer__logo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+/* Fallback when no logo is picked, so the box still shows something. */
+.varmelast-footer__name {
+    display: block;
+    font-weight: 700;
+    line-height: var(--vl-header-logo-height);
+}
+
+/* breakpoint(small only) - the source centres everything and re-centres the logo. */
+@media (max-width: 759px) {
+    .varmelast-footer {
+        text-align: center;
+    }
+
+    .varmelast-footer__contact,
+    .varmelast-footer__menu {
+        grid-column: 1 / -1;
+    }
+
+    .varmelast-footer__logo {
+        width: var(--vl-header-logo-width-small-footer); /* $vl-header-logo-v1-width-small-footer */
+        margin: 1.875rem auto 3.125rem; /* rem-calc(30 0 50 0) */
     }
 }

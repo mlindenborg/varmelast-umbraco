@@ -259,6 +259,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             ("contactAddress", "Contact Address", textarea),
             ("contactPhone", "Contact Phone", textstring),
             ("contactEmail", "Contact Email", textstring),
+            // The footer's menu (VU-36). Its own list rather than a reuse of navigationLinks: the
+            // footer's links (Cookies, Kontakt on the live site) are not the site navigation, and
+            // an editor should be able to change one without changing the other.
+            ("footerMenu", "Footer Menu", urlPicker),
         };
 
         foreach ((string alias, string name, IDataType? type) in properties)
