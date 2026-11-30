@@ -16,6 +16,21 @@
     IPublishedContent? homePage = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
     string homeUrl = homePage?.Url() ?? "/";
 
+    // The live page's body class. "home" is the load-bearing one: the live stylesheet's
+    // body.home{background:#f5f5f5} is what puts the grey under the whole home page, and that rule
+    // only matches a body carrying the class. VU-40 deleted this theme's own copy of the rule because
+    // the compiled sheet provides it, and it does - but it keys off this class, which VU-41 then
+    // dropped, so the home page silently lost its grey background and fell through to the white
+    // `body` rule instead. "varmelast-page" is carried too because the live markup has it, though
+    // nothing in either stylesheet selects on it.
+    string? pageBodyClass = Varmelast.Umbraco.Models.ThemeChrome.BodyClass(Model.ContentType.Alias);
+    string bodyClass = string.Join(" ", new[]
+        {
+            "varmelast-page",
+            homePage is not null && Model.Id == homePage.Id ? "home" : null,
+            pageBodyClass,
+        }.Where(c => !string.IsNullOrWhiteSpace(c)));
+
     string siteName = Varmelast.Umbraco.Models.ThemeChrome.SiteName(
         siteRoot?.Value<string>("siteName"), "Varmelast");
 
@@ -121,11 +136,10 @@
     <link rel="stylesheet" type="text/css" href="~/css/themes/varmelast.css"/>
     @RenderSection("head", required: false)
 </head>
-@* The live page's <body>: a class derived from the page's content type plus
-   data-theme="varmelast". The old "varmelast-page home" pair went with the base-layer rule that
-   consumed it (VU-40), so nothing drives it any more - which is also why the home page's own class
-   is not added until that page is done (VU-41). Renders with no class at all on a homePage today. *@
-<body class="@Varmelast.Umbraco.Models.ThemeChrome.BodyClass(Model.ContentType.Alias)" data-theme="varmelast">
+    @* The live page's <body>: "varmelast-page home" on the home page, data-theme="varmelast" throughout.
+       The "home" part is what the compiled stylesheet's body.home rule needs in order to put the grey
+       under the page - see the bodyClass calculation above. *@
+    <body class="@bodyClass" data-theme="varmelast">
     @* Inverse header (VU-35). Chrome, not a component: it renders on every page through this layout.
        Ported from the Sitecore design: Themes/src/layouts/base/header--inverse.html for the markup,
        Themes/src/sass/base/_header.scss for the styles. The source's grid classes are replaced with
