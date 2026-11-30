@@ -1,0 +1,59 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The article page's section navigation (VU-44): the left column's list of the pages in the same
+    // section, so a reader can move between sibling articles. It is page chrome, not a component an
+    // editor picks, which is why it lives beside the layout rather than in Components/.
+    //
+    // The heading is the PARENT page's name and the items are every published child of that parent,
+    // in tree order - the reference page's parent "Lastfordeling" has six children, one per
+    // /lastfordeling/* URL.
+    //
+    // Everything is read from the tree, nothing hard-coded: the heading, the items and the active
+    // marker all follow whatever an editor builds.
+
+    // Umbraco 18 method forms - the IPublishedContent.Parent/.Children properties were removed
+    // (scaffolding doc section 12).
+    IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
+    IPublishedContent? siteHome = siteRoot?.FirstChild(c => c.ContentType.Alias == "homePage");
+    IPublishedContent? parent = Model.Parent();
+
+    // The story's default for "the article's parent is the home page": no navigation column content.
+    // The cell is kept empty by the caller, so the grid stays aligned.
+    bool hasSection = parent is not null && siteHome is not null && parent.Id != siteHome.Id;
+
+    // A section page is a homePage, so it gets its own local Components folder from
+    // PageComponentsFolderCreator. That folder is a container, not a page, and listing it would put
+    // "Components" in the reader's navigation - so the folder types are excluded.
+    IEnumerable<IPublishedContent> siblings = hasSection && parent is not null
+        ? parent.Children().Where(c => c.ContentType.Alias != "pageComponentsFolder" &&
+                                       c.ContentType.Alias != "globalComponentsFolder")
+        : Enumerable.Empty<IPublishedContent>();
+}
+
+@if (hasSection && siblings.Any())
+{
+    <div class="article__nav">
+        @* The heading collapses the list on narrow screens. data-toggle/data-toggler and the ids are
+           Foundation Toggler hooks the app script reads - keep them exactly as the source has them. *@
+        <h6 id="article-nav-label" data-toggle="article-nav article-nav-label" data-toggler="expanded">
+            @parent!.Name
+        </h6>
+        <ul id="article-nav" data-toggler="expanded">
+            @foreach (IPublishedContent sibling in siblings)
+            {
+                bool isCurrent = sibling.Id == Model.Id;
+
+                // The source carries class="" on every non-current item and link, not a missing
+                // attribute - the compiled CSS may well address both, so the empty one is emitted.
+                <li class="@(isCurrent ? "active" : string.Empty)">
+                    <a class="@(isCurrent ? "current" : string.Empty)"
+                       href="@sibling.Url()" title="@sibling.Name">
+                        @sibling.Name
+                    </a>
+                </li>
+            }
+        </ul>
+    </div>
+}
