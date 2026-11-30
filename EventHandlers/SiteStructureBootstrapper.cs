@@ -81,6 +81,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         // The components, and the child items a section is built from.
         "varmelastCalloutComponent",
+        "varmelastArticleFactBoxComponent",
         "varmelastHeroComponent",
         "varmelastPartnersComponent",
         "varmelastPartnerItem",
@@ -164,6 +165,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // Callout (VU-47). Registers itself into the sidebar picker, so it must run after
         // EnsureArticlePageTypeAsync has created that picker's data type.
         await EnsureCalloutComponentTypeAsync(userKey);
+
+        // Fact box (VU-48). Registers itself into the main picker, so it runs here for the same
+        // reason the callout does: the picker's data type has to exist first.
+        await EnsureArticleFactBoxComponentTypeAsync(userKey);
 
         IContentType? heroType = await EnsureHeroComponentTypeAsync(userKey);
 
@@ -1808,6 +1813,74 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastCalloutComponent", PageComponentsFolderAlias, userKey);
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastCalloutComponent", GlobalComponentsFolderAlias, userKey);
         await EnsureComponentPickableInAsync(existing, ArticleSidebarPickerName, userKey);
+
+        return existing;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Fact Box (VU-48)
+    // ---------------------------------------------------------------------------------------------
+
+    // The article page's fact box: a small label, a heading and a short paragraph, below the body in
+    // the centre column.
+    //
+    // Its own type rather than a reuse of varmelastFactBoxComponent: that one is VU-30's CHILD of the
+    // split box - a heading, a sub-heading and a link list, sized by a column-width dropdown and
+    // rendered inside the split box's grey band. This is a different design on a different parent,
+    // and forcing the two into one type would put two markup shapes and four irrelevant properties
+    // on whichever of them an editor opened. Registered into the MAIN picker only, for the
+    // mirror-image reason the callout is in the sidebar one.
+    private async Task<IContentType?> EnsureArticleFactBoxComponentTypeAsync(Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        if (textstring is null || richText is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Rich Text data types - skipping the article fact box component.");
+            return null;
+        }
+
+        IContentType? existing = _contentTypeService.Get("varmelastArticleFactBoxComponent");
+        if (existing is null)
+        {
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "label") { Name = "Label" });
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading" });
+            // Rich text, and output unchanged: the sample is one <p> carrying <strong> and a trailing
+            // &nbsp;. Same reasoning as the callout's text - adding or stripping here would change
+            // what the editor typed.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, richText, "text") { Name = "Text" });
+
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = "varmelastArticleFactBoxComponent",
+                    Name = "Fact Box (Varmelast)",
+                    Icon = "icon-document",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the varmelastArticleFactBoxComponent content type.");
+        }
+
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastArticleFactBoxComponent", PageComponentsFolderAlias, userKey);
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, "varmelastArticleFactBoxComponent", GlobalComponentsFolderAlias, userKey);
+        await EnsureComponentPickableInAsync(existing, ArticleMainPickerName, userKey);
 
         return existing;
     }
