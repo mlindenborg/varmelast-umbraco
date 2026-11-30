@@ -203,6 +203,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // A section page redirects to its first child, so it needs no template content beyond that.
         int? sectionTemplateId = await EnsureSectionPageTypeAsync(userKey);
 
+        // After the type is whole, heal the nodes made while it was not.
+        await EnsureSectionPageNodeTemplatesAsync(userKey);
+
         // Meta data on every page-like type (VU-2). Runs after the page types above exist, because
         // homePage is created in this same method - a pass before it would find nothing to heal -
         // and it re-resolves each alias rather than reusing the caller's object, since the in-memory
@@ -2035,6 +2038,78 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return sectionTemplateId;
+    }
+
+    // Heals the section pages that already exist. Setting the type's default template does not reach
+    // back into a node created while the type had none: Umbraco stamps a node's templateId when it is
+    // SAVED AND PUBLISHED, so every section page made before the default existed is stuck resolving
+    // to the site's 404 page instead of redirecting to its first child. That is exactly what the
+    // first node did.
+    //
+    // Publishing, not just saving: a save writes a draft, and the published version is the one the
+    // content finder reads. PublishIfNeededAsync is the wrong helper here precisely because the node
+    // is already published - it would save and skip the publish, which is a no-op that looks like a
+    // heal. The guard is the node's own template, so an already-correct node is never touched and no
+    // version churns on later boots.
+    private async Task EnsureSectionPageNodeTemplatesAsync(Guid userKey)
+    {
+        IContentType? sectionType = _contentTypeService.Get(SectionPageAlias);
+        if (sectionType?.DefaultTemplate is null)
+        {
+            return;
+        }
+
+        int healed = 0;
+        foreach (IContent node in _contentService.GetPagedOfType(sectionType.Id, 0, 100, out _, null!, null))
+        {
+            // "Has no template at all", not "has a different one": the defect is a node created
+            // before the type had a default, and comparing ids here is a trap - the type's
+            // DefaultTemplate.Id and the node's stored TemplateId are drawn from different id spaces
+            // (cmsTemplate.pk against cmsTemplate.nodeId), so an equality guard never matches and the
+            // heal re-saves the same node on every boot forever. A node an editor deliberately gave a
+            // different template is left alone either way.
+            if (node.TemplateId is not null && node.TemplateId != 0)
+            {
+                continue;
+            }
+
+            // A save alone does not adopt the type's default for a node that already has none, so the template is
+            // set here - the one thing the backoffice's own save does that a bare Save() does not.
+            node.TemplateId = sectionType.DefaultTemplate.Id;
+
+            _contentService.Save(node);
+
+            // Publish, not just save: a save writes a draft, and the published version is the one the
+            // content finder reads. The culture comes off the type's own variation - an empty culture
+            // list is a silent no-op that still reports Success, which would leave this looking healed
+            // while the published version kept its null template.
+            var cultures = new List<CulturePublishScheduleModel>
+            {
+                new() { Culture = sectionType.Variations == ContentVariation.Culture ? "da" : Constants.System.InvariantCulture },
+            };
+
+            Attempt<ContentPublishingResult, ContentPublishingOperationStatus> publishAttempt =
+                await _contentPublishingService.PublishAsync(node.Key, cultures, userKey);
+
+            if (!publishAttempt.Success)
+            {
+                _logger.LogWarning(
+                    "Failed to publish {Name} while healing its template: {Status}",
+                    node.Name,
+                    publishAttempt.Status);
+                continue;
+            }
+
+            healed++;
+        }
+
+        if (healed > 0)
+        {
+            _logger.LogInformation(
+                "Assigned the {Template} template to {Healed} existing section page(s), so they redirect instead of 404ing.",
+                SectionTemplateAlias,
+                healed);
+        }
     }
 
     private async Task<int?> EnsureNotFoundPageTypeAsync(Guid userKey)
