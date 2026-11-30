@@ -2001,11 +2001,40 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 _contentTypeService, _logger, parent, SectionPageAlias, userKey);
         }
 
-        return _environment.ThemeExists(ThemeFolder)
+        int? sectionTemplateId = _environment.ThemeExists(ThemeFolder)
             ? await ContentTypeEnsure.EnsureTemplateAsync(
                 _contentTypeService, _templateService, _logger, sectionType,
                 $"Section Page ({ThemeFolder})", SectionTemplateAlias, userKey)
             : null;
+
+        // Allowing the template is not enough: EnsureTemplateAsync only adds it to AllowedTemplates,
+        // and Umbraco leaves a new node's template null unless the TYPE has a default. A section page
+        // created without one resolves to a 404 rather than a redirect - which is what happened to the
+        // first node. Same SetDefaultTemplate step homePage and varmelastArticlePage already do.
+        if (sectionTemplateId.HasValue && ThemeExists(ThemeFolder))
+        {
+            IContentType freshSection = _contentTypeService.Get(SectionPageAlias) ?? sectionType;
+            bool defaultIsStub = freshSection.DefaultTemplate is null
+                || freshSection.DefaultTemplate.Alias.Equals(SectionPageAlias, StringComparison.OrdinalIgnoreCase);
+
+            if (defaultIsStub)
+            {
+                ITemplate? sectionTemplate = freshSection.AllowedTemplates?.FirstOrDefault(t => t.Id == sectionTemplateId.Value);
+                if (sectionTemplate is not null)
+                {
+                    freshSection.SetDefaultTemplate(sectionTemplate);
+                    Attempt<ContentTypeOperationStatus> defaultAttempt = await _contentTypeService.UpdateAsync(freshSection, userKey);
+                    if (!defaultAttempt.Success)
+                    {
+                        _logger.LogWarning(
+                            "Failed to set {Template} as {Alias}'s default template: {Status}",
+                            SectionTemplateAlias, SectionPageAlias, defaultAttempt.Result);
+                    }
+                }
+            }
+        }
+
+        return sectionTemplateId;
     }
 
     private async Task<int?> EnsureNotFoundPageTypeAsync(Guid userKey)
