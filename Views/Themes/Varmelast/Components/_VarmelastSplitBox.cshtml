@@ -3,9 +3,13 @@
 @{
     // Renders one varmelastSplitBoxComponent node (VU-30): a section wrapper whose children are the
     // boxes inside it. The source ships this as three separate HTML files (split-box, split-box-6-6,
-    // split-box-3-3-3-3), but they are the same component with a different child count - 2 children
-    // gives half/half, 4 gives quarters. So the column count is derived, not chosen, and an editor
-    // builds any shape by adding children.
+    // split-box-3-3-3-3), and they are the same component - so one content type, and an editor builds
+    // any of the shapes by adding children.
+    //
+    // The column widths are NOT derived from the child count. The live row is a real 12-column
+    // Foundation grid with an independent span per child - the quarter row is large-6 medium-12 plus
+    // two large-3 medium-6 - so a count cannot express it. Each child carries its own span instead,
+    // which is the choice the editor makes per box.
     //
     // Children() is the v18 method form (scaffolding doc section 12). Each child renders through its
     // own partial, so a new box kind is one new child type plus one map entry - never a new section.
@@ -20,7 +24,7 @@
 @if (children.Count > 0)
 {
     <section class="varmelast-split-box@(addBottomPadding ? " varmelast-split-box--padding-bottom" : null)">
-        <div class="varmelast-split-box__inner" data-columns="@children.Count">
+        <div class="varmelast-split-box__inner">
             @foreach (IPublishedContent child in children)
             {
                 @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)

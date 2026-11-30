@@ -738,8 +738,8 @@ body.home {
    grid classes are replaced with plain CSS, rem-calc(n) becomes n/16 rem, and breakpoint() becomes
    plain media queries (small only 759px, medium only 760-1023px).
 
-   The column count is derived from the child count via data-columns, so 2 children give half/half
-   and 4 give quarters - the source's three separate HTML files are that one component.
+   The column width is a choice per box, not a count derived from how many children exist: the live
+   quarter row is large-6 medium-12 plus two large-3 medium-6, which no child count can express.
 
    Not ported:
    - the wow/motion-ui entrance animation, same reason as the hero: it hides content until JS runs
@@ -767,20 +767,41 @@ body.home {
     padding-bottom: 4.6875rem; /* rem-calc(75) */
 }
 
+/* A real 12-column grid, which is what Foundation's grid-x is. The spans belong to the children,
+   not to the section: the live quarter row is large-6 medium-12 plus two large-3 medium-6, and a
+   section-level column count cannot express that. Below the medium breakpoint every child is full
+   width, which is what the source's grid does with no small-up class. */
 .varmelast-split-box__inner {
     display: grid;
+    grid-template-columns: repeat(12, 1fr);
     gap: 30px;
     max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px; /* $vl-grid-container-padding */
 }
 
-.varmelast-split-box__inner[data-columns="2"] {
-    grid-template-columns: repeat(2, 1fr);
+.varmelast-split-box__inner > * {
+    grid-column: 1 / -1; /* small: full width, stacked */
 }
 
-.varmelast-split-box__inner[data-columns="4"] {
-    grid-template-columns: repeat(4, 1fr);
+/* breakpoint(medium up) - the source's medium-* spans, 760-1023. */
+@media (min-width: 760px) {
+    .varmelast-split-box__inner > [data-span-medium="3"] { grid-column: span 3; }
+    .varmelast-split-box__inner > [data-span-medium="4"] { grid-column: span 4; }
+    .varmelast-split-box__inner > [data-span-medium="6"] { grid-column: span 6; }
+    .varmelast-split-box__inner > [data-span-medium="8"] { grid-column: span 8; }
+    .varmelast-split-box__inner > [data-span-medium="9"] { grid-column: span 9; }
+    .varmelast-split-box__inner > [data-span-medium="12"] { grid-column: span 12; }
+}
+
+/* breakpoint(large up) - the source's large-* spans. Foundation's "large" is 1024px and up. */
+@media (min-width: 1024px) {
+    .varmelast-split-box__inner > [data-span="3"] { grid-column: span 3; }
+    .varmelast-split-box__inner > [data-span="4"] { grid-column: span 4; }
+    .varmelast-split-box__inner > [data-span="6"] { grid-column: span 6; }
+    .varmelast-split-box__inner > [data-span="8"] { grid-column: span 8; }
+    .varmelast-split-box__inner > [data-span="9"] { grid-column: span 9; }
+    .varmelast-split-box__inner > [data-span="12"] { grid-column: span 12; }
 }
 
 /* breakpoint(medium only) */
@@ -846,13 +867,17 @@ body.home {
     color: var(--vl-smb-p-color);
 }
 
-/* The source's .split-box--quarter & override: tighter type inside a 4-up row */
-.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body h2 {
+/* The source's .split-box--quarter & override: tighter type in a narrow box. The source scopes that
+   to a modifier on the section, which means a row of narrow boxes only gets it if someone remembered
+   to tick it. Targeting the narrow box itself is the same rule without the memory requirement. */
+.varmelast-split-box__inner > [data-span="3"] .varmelast-split-media-box__body h2,
+.varmelast-split-box__inner > [data-span="4"] .varmelast-split-media-box__body h2 {
     font-size: 1.125rem; /* rem-calc(18) */
     margin-bottom: 0.9375rem; /* rem-calc(15) */
 }
 
-.varmelast-split-box__inner[data-columns="4"] .varmelast-split-media-box__body p {
+.varmelast-split-box__inner > [data-span="3"] .varmelast-split-media-box__body p,
+.varmelast-split-box__inner > [data-span="4"] .varmelast-split-media-box__body p {
     margin-bottom: 0.625rem; /* rem-calc(10) */
     font-size: 0.875rem; /* rem-calc(14) */
 }

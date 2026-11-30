@@ -64,6 +64,48 @@ public static class ThemeChrome
             || current.StartsWith(link + "/", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The two column spans a split-box child renders with, as HTML attribute fragments:
+    /// data-span and data-span-medium. value is the editor's dropdown choice, stored the way
+    /// Foundation names its own classes ("large-6 medium-6") so an editor recognises the vocabulary.
+    /// Blank or unrecognised falls back to half/half, which is the shape most split boxes have.
+    ///
+    /// The live home page's quarter row is large-6 medium-12 / large-3 medium-6 / large-3 medium-6,
+    /// which is why both axes are needed: the desktop span and the tablet span genuinely differ.
+    /// </summary>
+    public static (string? Large, string? Medium) SplitBoxColumnSpans(string? value)
+    {
+        // Half on both axes, which is the shape most split boxes have and what a child count of two
+        // used to imply. Without a default, an unset choice falls through to the CSS's full-width
+        // rule and a two-box row collapses to a single stack.
+        const string defaultLarge = "6";
+        const string defaultMedium = "6";
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return (defaultLarge, defaultMedium);
+        }
+
+        string? large = null;
+        string? medium = null;
+
+        foreach (string part in value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (part.StartsWith("large-", StringComparison.OrdinalIgnoreCase))
+            {
+                large = part["large-".Length..];
+            }
+            else if (part.StartsWith("medium-", StringComparison.OrdinalIgnoreCase))
+            {
+                medium = part["medium-".Length..];
+            }
+        }
+
+        // A trailing space in the stored value would otherwise produce "3 " and never match a
+        // selector, silently dropping the column width to the CSS default.
+        return (large?.Trim() ?? defaultLarge, medium?.Trim() ?? defaultMedium);
+    }
+
     // A root-relative url is taken as it is (Uri would read "/x" as a file path on Linux); an absolute
     // one reduces to its path; anything else (mailto:, a bare word) has no path to compare.
     private static string? PathOf(string? url)

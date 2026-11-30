@@ -4,6 +4,13 @@
 @{
     // The source's split-media-box (VU-30): optional image above, then a label, heading, text and link
     // list. Every read is defensive, so a card with blanks renders its remaining parts.
+    //
+    // This div IS the split box's grid child, so it carries the column spans. The live row sizes each
+    // child independently on a 12-column grid - the quarter row is large-6 medium-12 plus two
+    // large-3 medium-6 - which is why the choice lives here and not on the section.
+    (string? Large, string? Medium) spans = Varmelast.Umbraco.Models.ThemeChrome.SplitBoxColumnSpans(
+        Model.Value<string>("columnWidth"));
+
     MediaWithCrops? image = Model.Value<MediaWithCrops>("image");
     string? label = Model.Value<string>("label");
     string? heading = Model.Value<string>("heading");
@@ -24,7 +31,8 @@
         _ => string.Empty,
     };
 }
-<div class="varmelast-split-media-box@(backgroundClass)">
+<div class="varmelast-split-media-box@(backgroundClass)"
+     data-span="@spans.Large" data-span-medium="@spans.Medium">
     @if (image is not null)
     {
         <div class="varmelast-split-media-box__header">
