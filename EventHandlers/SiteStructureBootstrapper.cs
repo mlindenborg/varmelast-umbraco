@@ -712,6 +712,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         {
             propertyGroup.PropertyTypes!.Add(
                 new PropertyType(_shortStringHelper, link, "links") { Name = "Links" });
+
+            // The source's __footer, a single link pinned to the card's bottom edge. The live home page
+            // uses it exactly that way - the "Interaktivt oversigtskort" card carries a footer link and
+            // no link list at all.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, link, "footerLink") { Name = "Footer Link (pinned to the bottom)" });
         }
 
         // The source's --secondary / --tertiary modifiers, as an explicit choice rather than three

@@ -10,6 +10,10 @@
     string? bodyText = Model.Value<string>("bodyText");
     IEnumerable<Link> links = Model.Value<IEnumerable<Link>>("links") ?? Enumerable.Empty<Link>();
 
+    // The source's __footer, a single link pinned to the card's bottom edge. The live home page's
+    // "Interaktivt oversigtskort" card uses exactly this and no link list at all.
+    Link? footerLink = (Model.Value<IEnumerable<Link>>("footerLink") ?? Enumerable.Empty<Link>()).FirstOrDefault();
+
     // The source's --secondary / --tertiary modifiers. Blank or an unknown value falls back to the
     // default white rather than emitting a class that styles nothing.
     string? background = Model.Value<string>("background");
@@ -53,4 +57,13 @@
             </ul>
         }
     </div>
+    @if (footerLink is not null)
+    {
+        @* Outside __body, because the source's footer is absolutely positioned against the card, not
+           inside its padded body. *@
+        <div class="varmelast-split-media-box__footer">
+            <a href="@footerLink.Url" target="@(string.IsNullOrWhiteSpace(footerLink.Target) ? null : footerLink.Target)"
+               rel="@(footerLink.Target == "_blank" ? "noopener" : null)">@footerLink.Name</a>
+        </div>
+    }
 </div>

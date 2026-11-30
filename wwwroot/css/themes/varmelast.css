@@ -15,6 +15,23 @@
     --vl-header-desktop-height: 92px;
     --vl-header-mobile-height: 70px;
 
+    /* The live site loads Fira Sans from Google Fonts, and this is the stack it falls back through.
+       Without it every component renders in the browser default, which is the single largest visual
+       difference from the live site. */
+    --vl-font-family: 'Fira Sans', 'Helvetica Neue', Helvetica, Roboto, Arial, sans-serif;
+
+    /* Two widths, not one, in the live site:
+       .main-content is $vl-main-content-width and caps the whole page column, so every section's
+       background is capped too - they are inside it. .grid-container is Foundation's $global-width
+       and is what actually constrains a component's content. */
+    --vl-main-content-width: 1600px; /* $vl-main-content-width - .main-content only */
+    --vl-grid-container: 1370px; /* $global-width = rem-calc(1370) - Foundation's .grid-container */
+    --vl-grid-container-padding: 30px; /* $vl-grid-container-padding */
+    --vl-home-page-bg: #F5F5F5; /* $vl-home-page-bg = $vl-grey-light */
+    --vl-black: #000000; /* Foundation's $black, used by the base layer's body colour */
+    --vl-anchor-color: #0085D2; /* $anchor-color */
+    --vl-anchor-color-hover: #0072B5; /* $anchor-color-hover */
+
     /* hero */
     --vl-header-bg: var(--vl-white); /* $vl-header-bg */
     --vl-header-inverse-bg: var(--vl-dark-blue); /* $vl-header-inverse-bg */
@@ -39,6 +56,118 @@
     --vl-hero-text-color: var(--vl-white);
     --vl-hero-link-color: var(--vl-green);
     --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
+}
+
+
+/* ---------------------------------------------------------------- theme base
+   Sources: base/_index.scss (body, .main-content, .grid-container) and the
+   $vl-font-family / $global-width tokens. Ported verbatim.
+
+   .main-content is what caps the page at $vl-main-content-width and pushes the content down under
+   the fixed header. In the live markup it sits between the header and <main>, which is why every
+   section's band background stops at 1600px too - a section never spans the viewport on this site.
+   .grid-container is Foundation's $global-width and is what actually constrains a component's own
+   content, which is each section's __inner element. */
+
+.varmelast-main-content {
+    max-width: var(--vl-main-content-width);
+    margin: 0 auto;
+    padding-top: var(--vl-header-desktop-height); /* the header is fixed, so <main> is offset by it */
+    position: relative;
+}
+
+/* breakpoint(small only) - the source's mobile header height */
+@media (max-width: 759px) {
+    .varmelast-main-content {
+        padding-top: var(--vl-header-mobile-height);
+    }
+}
+
+/* ---------------------------------------------------------------- base layer
+   Sources: the compiled normalize.css + Foundation "global" typography in the live stylesheet,
+   cross-checked against _settings.scss ($header-styles, $body-font-family, $anchor-color). Ported.
+
+   The previous theme had no base layer at all, so every element fell back to the browser's own
+   defaults: unstyled margins, 1.5em headings, box-sizing: content-box, and the system font instead
+   of Fira Sans. That is the largest single visual difference from the live site, and it is what the
+   theme was missing rather than any one component's rules.
+
+   Component rules deliberately override parts of this (a heading's own margin-bottom, a list's own
+   bullets) exactly as the source's component SCSS overrides Foundation's. */
+
+html {
+    /* Foundation's border-box reset, which is why every component can set a width and a padding
+       without the two fighting. */
+    box-sizing: border-box;
+    font-size: 1rem;
+    line-height: 1.15;
+    -webkit-text-size-adjust: 100%;
+}
+
+*,
+::before,
+::after {
+    box-sizing: inherit;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    background: var(--vl-white);
+    font-family: var(--vl-font-family);
+    font-weight: 400;
+    line-height: 1.5;
+    color: var(--vl-black);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* Foundation's $header-styles, mobile-first. A component that sets its own size or margin wins,
+   because these are only the defaults. */
+h1, h2, h3, h4, h5, h6 {
+    line-height: 1.4;
+    margin-top: 0;
+    margin-bottom: 0.5rem;
+}
+
+h1 { font-size: 1.625rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.1875rem; }
+h4 { font-size: 1.125rem; }
+h5 { font-size: 1.0625rem; }
+h6 { font-size: 1rem; }
+
+/* breakpoint(medium up) - the source's desktop heading scale. 47.5em is 760px, this project's
+   medium. */
+@media (min-width: 760px) {
+    h1 { font-size: 2.5rem; }
+    h2 { font-size: 1.875rem; }
+    h3 { font-size: 1.375rem; }
+    h4 { font-size: 1.25rem; }
+    h5 { font-size: 1.125rem; }
+    h6 { font-size: 1rem; }
+}
+
+/* Foundation's anchor styles. $anchor-color, from _settings.scss. */
+a {
+    line-height: inherit;
+    color: var(--vl-anchor-color);
+    text-decoration: none;
+    cursor: pointer;
+}
+
+a:hover,
+a:focus {
+    color: var(--vl-anchor-color-hover);
+}
+
+a img {
+    border: 0;
+}
+
+/* The source's body.home background. Only the home page carries the class. */
+body.home {
+    background: var(--vl-home-page-bg);
 }
 
 
@@ -88,7 +217,7 @@
     right: 0;
     bottom: 0;
     z-index: 2;
-    max-width: 1600px; /* $vl-main-content-width */
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px 130px; /* $vl-grid-container-padding + 130 */
 }
@@ -184,7 +313,7 @@
 /* The heading and the tiles are both constrained to the theme's content width
    and horizontally centred, matching the source's grid-container. */
 .varmelast-partners > * {
-    max-width: 1600px; /* $vl-main-content-width */
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin-left: auto;
     margin-right: auto;
     padding-left: 30px; /* $vl-grid-container-padding */
@@ -267,7 +396,7 @@
 }
 
 .varmelast-key-figures__inner {
-    max-width: 1600px; /* $vl-main-content-width */
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px; /* $vl-grid-container-padding */
 }
@@ -384,7 +513,7 @@
     align-items: center;
     gap: 40px;
     height: 100%;
-    max-width: 1600px; /* $vl-main-content-width */
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
     margin: 0 auto;
     padding: 0 30px; /* $vl-grid-container-padding */
 }
@@ -516,12 +645,6 @@
     outline-offset: 2px;
 }
 
-/* The source's Experience Editor rule returns the header to the flow inside the editor; Umbraco has
-   no Experience Editor, so <main> carries the offset instead. */
-body > main {
-    padding-top: var(--vl-header-desktop-height);
-}
-
 /* breakpoint(medium down) - the source only tightens the nav spacing. */
 @media (max-width: 1023px) {
     .varmelast-header__nav ul {
@@ -537,10 +660,6 @@ body > main {
 @media (max-width: 639px) {
     .varmelast-header {
         height: var(--vl-header-mobile-height);
-    }
-
-    body > main {
-        padding-top: var(--vl-header-mobile-height);
     }
 
     .varmelast-header__brand img {
@@ -623,8 +742,9 @@ body > main {
 
    Not ported:
    - the wow/motion-ui entrance animation, same reason as the hero: it hides content until JS runs
-   - the source's __footer lock-icon treatment: nothing in the markup of the three shapes uses it
-     and no property would model it, so carrying the absolute positioning would be dead CSS
+   - the source's __footer a.icon-lock treatment: the __footer itself IS ported below, but nothing
+     in the live markup adds icon-lock to a footer link, and it only exists to hang a lock icon off
+     a link type the site does not use
    - the --padding-bottom modifier: no file in the source's layouts/ applies it, so nothing could
      ever emit the class. Two lines plus a checkbox when a page needs it.
    - ~120 lines of vue-form-wizard / fd-form CSS that leaked into _split-media-box.scss, unrelated to
@@ -677,6 +797,7 @@ body > main {
 /* ---------------------------------------------------------------- split media box */
 
 .varmelast-split-media-box {
+    position: relative; /* the source's: it anchors the absolutely-positioned __footer */
     background: var(--vl-smb-bg);
 }
 
@@ -771,5 +892,34 @@ body > main {
 @media (max-width: 759px) {
     .varmelast-fact-box {
         margin-bottom: 3.125rem; /* rem-calc(50) */
+    }
+}
+/* The source's __footer: a single link pinned to the bottom of a card that is taller than its
+   content. The grid stretches both cells to the row height, which is what the source's equalizer
+   did, so the absolute pinning still lands on the card's bottom edge.
+
+   The source's __footer a.icon-lock treatment is NOT ported: nothing in the live markup adds
+   icon-lock to a footer link, and it only exists to hang a lock icon off a link type the site does
+   not use. */
+.varmelast-split-media-box__footer {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 0 30px 30px;
+}
+
+.varmelast-split-media-box__footer a {
+    font-weight: 500;
+    font-size: 14px;
+    line-height: 20px;
+    position: relative;
+    display: inline-block;
+}
+
+/* breakpoint(small only) - the source returns the footer to the flow. */
+@media (max-width: 759px) {
+    .varmelast-split-media-box__footer {
+        position: static;
     }
 }
