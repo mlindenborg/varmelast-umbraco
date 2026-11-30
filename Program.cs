@@ -1,3 +1,5 @@
+using Varmelast.Umbraco.Routing;
+
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
@@ -59,6 +61,10 @@ app.Use(async (context, next) =>
 });
 
 
+
+// Sitecore media URLs (VU-50). Placed before UseUmbraco() so the redirect happens before the content
+// router looks at the path, which it would not resolve and would send to the 404 finder.
+app.UseSitecoreMediaRedirect();
 
 await app.BootUmbracoAsync();
 
