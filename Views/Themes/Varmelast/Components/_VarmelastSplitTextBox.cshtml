@@ -1,0 +1,65 @@
+@using Umbraco.Cms.Core.Models
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The source's split-text-box (VU-31): a white text card beside an image, in a grey band.
+    //
+    // The source ships two files that differ only in which side the text sits on, so the side is a
+    // property rather than two content types. Both files put the IMAGE first at the small
+    // breakpoint, so the image is written first here and the text-side modifier only reorders above
+    // it - no small/large duplicate markup, and no need for the source's order classes.
+    //
+    // The image is used twice, exactly as the source does: as the cell's cover background above the
+    // small breakpoint, and as a plain <img> below it, where the source kills the background and
+    // shows the same picture. One crop call, one URL.
+    string? label = Model.Value<string>("label");
+    string? heading = Model.Value<string>("heading");
+    string? bodyText = Model.Value<string>("bodyText");
+    MediaWithCrops? image = Model.Value<MediaWithCrops>("image");
+    IEnumerable<Link> links = Model.Value<IEnumerable<Link>>("link") ?? Enumerable.Empty<Link>();
+    Link? readMore = links.FirstOrDefault();
+
+    // The source's --padding-bottom modifier, used by split-text-box--padding-bottom.html.
+    bool addBottomPadding = Model.Value<bool>("addBottomPadding");
+    string bottomPaddingClass = addBottomPadding ? " varmelast-split-text-box--padding-bottom" : string.Empty;
+
+    // Blank or an unknown side falls back to image-left, which is split-text-box.html.
+    string? textSide = Model.Value<string>("textSide");
+    string sideClass = textSide == "text-left" ? " varmelast-split-text-box--text-left" : string.Empty;
+
+    string? imageUrl = image?.GetCropUrl(width: 900, quality: 80);
+}
+@if (imageUrl is not null || !string.IsNullOrWhiteSpace(heading) || readMore is not null)
+{
+    <section class="varmelast-split-text-box@(bottomPaddingClass)@(sideClass)">
+        <div class="varmelast-split-text-box__inner">
+            @if (imageUrl is not null)
+            {
+                @* The URL goes into a custom property rather than an inline background-image, so the
+                   small-breakpoint rule can switch the background off without !important. *@
+                <div class="varmelast-split-text-box__image" style="--vl-stb-image: url('@imageUrl')">
+                    <img src="@imageUrl" alt=""/>
+                </div>
+            }
+            <div class="varmelast-split-text-box__text">
+                @if (!string.IsNullOrWhiteSpace(label))
+                {
+                    <small>@label</small>
+                }
+                @if (!string.IsNullOrWhiteSpace(heading))
+                {
+                    <h2>@heading</h2>
+                }
+                @if (!string.IsNullOrWhiteSpace(bodyText))
+                {
+                    <p>@bodyText</p>
+                }
+                @if (readMore is not null)
+                {
+                    <a href="@readMore.Url" target="@(string.IsNullOrWhiteSpace(readMore.Target) ? null : readMore.Target)"
+                       rel="@(readMore.Target == "_blank" ? "noopener" : null)">@readMore.Name</a>
+                }
+            </div>
+        </div>
+    </section>
+}
