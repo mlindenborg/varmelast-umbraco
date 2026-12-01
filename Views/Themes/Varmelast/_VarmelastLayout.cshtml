@@ -241,10 +241,10 @@
                                only DA. Showing both would offer a switch to the language already being served.
 
                                A plain link cannot write a cookie, so it goes through the language controller,
-                               which writes the cookie and redirects back. returnUrl keeps the visitor on the page
-                               they were reading. *@
+                               which writes the cookie and sends the visitor to the home page in that language -
+                               the same thing the live site's language links do. *@
                             <li>
-                                <a href="/language/@switchLanguageCode?returnUrl=@Uri.EscapeDataString(Context.Request.Path)"
+                                <a href="/language/@switchLanguageCode"
                                    lang="@switchLanguageCode" hreflang="@switchLanguageCode">@switchLanguageLabel</a>
                             </li>
                         </ul>

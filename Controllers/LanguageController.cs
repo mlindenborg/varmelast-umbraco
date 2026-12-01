@@ -3,18 +3,19 @@ using Varmelast.Umbraco.Routing;
 
 namespace Varmelast.Umbraco.Controllers;
 
-// Sets the language cookie and sends the visitor back where they were. A plain <a href> cannot write a
+// Sets the language cookie and sends the visitor to the home page. A plain <a href> cannot write a
 // cookie - the response has to be written server-side - so the header's EN/DA links point here rather
-// than at a language-specific URL, which is what lets the live site switch culture without a
+// than at a language-specific URL, which is what lets the site switch culture without a
 // culture-prefixed route.
 //
-// The redirect target comes from the caller (the referrer) rather than being guessed, so switching
-// language keeps you on the page you were reading. LocalRedirect only allows local targets, so a
-// forged absolute URL is refused rather than turned into an open redirect.
+// The target is always the home page, not the page the visitor was on. That is what the live site
+// does: its language links resolve to the home page in that language, so switching language is also
+// switching to the front page rather than carrying on through a tree whose other pages may not have
+// a version in the language being switched to.
 public class LanguageController : Controller
 {
     [HttpGet("/language/{code}")]
-    public IActionResult Set(string code, string? returnUrl)
+    public IActionResult Set(string code)
     {
         var options = new CookieOptions
         {
@@ -28,6 +29,6 @@ public class LanguageController : Controller
 
         Response.Cookies.Append(LanguageCookie.Name, code, options);
 
-        return LocalRedirect(string.IsNullOrWhiteSpace(returnUrl) ? "/" : returnUrl);
+        return LocalRedirect("/");
     }
 }
