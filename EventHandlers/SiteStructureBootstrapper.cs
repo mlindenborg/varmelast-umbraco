@@ -2222,17 +2222,26 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                     continue;
                 }
 
+                // Both page types in NavigationTabAliases are culture-variant, so a write has to name
+                // the culture it is for: SetValue(alias, value) with a null culture throws
+                // "Variation <null>,<null> is not supported by the property type", and that exception
+                // took the whole application start down with it. The publish walk below already
+                // resolved this same choice; it is hoisted here so the read and the write agree.
+                string culture = contentType.Variations == ContentVariation.Culture
+                    ? "da"
+                    : Constants.System.InvariantCulture;
+
                 bool changed = false;
 
-                if (node.GetValue("showInMainNav") is null)
+                if (node.GetValue("showInMainNav", culture) is null)
                 {
-                    node.SetValue("showInMainNav", true);
+                    node.SetValue("showInMainNav", true, culture);
                     changed = true;
                 }
 
-                if (node.GetValue("showInSecondaryNav") is null)
+                if (node.GetValue("showInSecondaryNav", culture) is null)
                 {
-                    node.SetValue("showInSecondaryNav", true);
+                    node.SetValue("showInSecondaryNav", true, culture);
                     changed = true;
                 }
 
@@ -2250,9 +2259,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 {
                     new()
                     {
-                        Culture = contentType.Variations == ContentVariation.Culture
-                            ? "da"
-                            : Constants.System.InvariantCulture,
+                        Culture = culture,
                     },
                 };
 
