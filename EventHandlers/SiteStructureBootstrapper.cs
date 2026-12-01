@@ -805,6 +805,17 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 _contentTypeService, _logger, existing, legendType.Alias, userKey);
         }
 
+        // Also pickable in the article page's own main region. The ComponentAliases loop reaches
+        // only the two GENERIC pickers - "Page Components Picker" and "Global Components Picker" -
+        // and the article's main column has its own separate allow-list, which is why this call is
+        // needed at all. Without it the Day-ahead Plan is creatable in a Components folder and
+        // listed in the generic pickers, but greyed out on the article page: creatable-but-never-
+        // selectable, the same failure mode the callout's registration comment describes.
+        //
+        // Runs on every boot and is idempotent (the callee returns early once the key is in the
+        // filter), so an install that already has the type gets healed on its next start.
+        await EnsureComponentPickableInAsync(existing, ArticleMainPickerName, userKey);
+
         return existing;
     }
 
