@@ -34,11 +34,6 @@
                                          c.ContentType.Alias != "globalComponentsFolder" &&
                                          c.Value<bool>("showInMainNav", defaultValue: true));
 
-    // The current page's id, read once here rather than in the header's foreach: inside a loop over
-    // strongly-typed IPublishedContent, Razor binds a bare Model.Id to the loop variable, which
-    // compiles as a method group instead of a value.
-    int currentPageId = Model.Id;
-
     // The live page's body class. "home" is the load-bearing one: the live stylesheet's
     // body.home{background:#f5f5f5} is what puts the grey under the whole home page, and that rule
     // only matches a body carrying the class. VU-40 deleted this theme's own copy of the rule because
@@ -171,96 +166,104 @@
        The "home" part is what the compiled stylesheet's body.home rule needs in order to put the grey
        under the page - see the bodyClass calculation above. *@
     <body class="@bodyClass" data-theme="varmelast">
-    @* Inverse header (VU-35). Chrome, not a component: it renders on every page through this layout.
-       Ported from the Sitecore design: Themes/src/layouts/base/header--inverse.html for the markup,
-       Themes/src/sass/base/_header.scss for the styles. The source's grid classes are replaced with
-       plain CSS, and its background-image logo with a real <img> so an editor's media pick drives it.
+    @* The live page's header. Chrome, not a component: it renders on every page through this
+       layout. Markup and classes follow Themes/src/layouts/base/header.html and the live
+       snapshot: <header class="header">, the burger/x buttons, then the Foundation grid -
+       grid-container > grid-x grid-padding-x align-middle > a medium-3 cell for the logo and
+       a medium-9 cell for the navigation.
 
-       The source header is position: fixed, so <main> is offset by the header height rather than
-       the header taking up flow space. *@
-    <header class="varmelast-header">
-        <div class="varmelast-header__inner">
-            <a class="varmelast-header__brand" href="@homeUrl">
-                @if (logo is not null)
-                {
-                    @* The source sets this from CSS background-size: contain with a fixed
-                       width/height. An <img> with the same intrinsic limits renders the same way
-                       and stays editable through the media picker. *@
-                    <img src="@logo.GetCropUrl(height: 80, quality: 90)" alt="@siteName"/>
-                }
-                else
-                {
-                    <span class="varmelast-header__name">@siteName</span>
-                }
-            </a>
+       The alignment is the grid's doing, not CSS of ours: .header__nav ul{text-align:right}
+       puts the list at the right edge of its nine-column cell, and .header__nav ul li a
+       {height:88px;line-height:88px} centres the links in the 92px bar. Both come from the
+       compiled stylesheet (app.varmelast.css), which carries the whole live header - white
+       bar, black links, the green active border, the burger/x buttons and the
+       .header--is-active mobile overlay. .main-content's padding-top is what keeps <main>
+       clear of the fixed bar.
 
-            @* Open button: the source's "burger", three bars. Hidden unless JS can drive it, so
-               without JavaScript the links stay visible and reachable. *@
-            <button type="button" class="varmelast-header__toggle" aria-expanded="false" aria-controls="varmelast-nav">
-                <span aria-hidden="true"></span>
-                <span class="varmelast-visually-hidden">Menu</span>
-            </button>
+       VU-35 ported the header--inverse variant instead and re-implemented the grid in flex,
+       which is why the bar was dark blue and the nav sat beside the logo rather than
+       right-aligned in its cell. Its .varmelast-header* styles are deleted; two sheets
+       styling one element is how that happened.
 
-            @* Close button: the source's "x", shown only in the open overlay. Starts hidden, so its
-               aria-expanded must also read "menu closed" for screen readers. *@
-            <button type="button" class="varmelast-header__close" aria-expanded="false" aria-controls="varmelast-nav">
-                <span aria-hidden="true"></span>
-                <span class="varmelast-visually-hidden">Close</span>
-            </button>
+       One deliberate difference: the logo is an <img> fed by siteRoot's media pick, where
+       the source leaves the anchor empty and paints the logo as a CSS background. The
+       compiled sheet points that background at ../../images/themes/varmelast-logo.svg,
+       which this project does not ship - an empty anchor would render no logo at all - and
+       the <img> carries alt text a decorative background cannot. *@
+    <header class="header">
+        <button type="button" class="header__burger js-burger" aria-label="Mobile Open Menu"
+                aria-expanded="false" aria-controls="varmelast-nav"></button>
+        <button type="button" class="header__x js-x" aria-label="Mobile Close Menu"
+                aria-expanded="false" aria-controls="varmelast-nav"></button>
+        <div class="grid-container">
+            <div class="grid-x grid-padding-x align-middle">
+                <div class="medium-3 cell">
+                    <div class="header__logo">
+                        <a href="@homeUrl" aria-label="Home Page">
+                            @if (logo is not null)
+                            {
+                                <img src="@logo.Url()" alt="@siteName"/>
+                            }
+                        </a>
+                    </div>
+                </div>
+                <div class="medium-9 cell">
+                    <nav class="header__nav" id="varmelast-nav" aria-label="Hovednavigation">
+                        <ul>
+                            @* The main navigation: the top-level pages whose Navigation tab shows them in the main
+                               navigation, in tree order.
 
-            <nav id="varmelast-nav" class="varmelast-header__nav" aria-label="Hovednavigation">
-                <ul>
-                    @* The main navigation: the top-level pages whose Navigation tab shows them in the main
-                       navigation, in tree order.
+                               "Active" means the current page OR one of its ancestors - the live snapshot marks
+                               Lastfordeling active while you read /lastfordeling/hvad-er-lastfordeling. The same
+                               IsActiveLink walk the link list below uses, so the two cannot drift. *@
+                            @foreach (IPublishedContent mainNavPage in mainNavPages)
+                            {
+                                bool isMainNavCurrent = Varmelast.Umbraco.Models.ThemeChrome.IsActiveLink(
+                                    currentUrl, mainNavPage.Url());
+                                <li class="@(isMainNavCurrent ? "active" : null)">
+                                    <a href="@mainNavPage.Url()" aria-current="@(isMainNavCurrent ? "page" : null)">@(Varmelast.Umbraco.Models.ThemeChrome.NavTitle(mainNavPage.Value<string>("navTitle"), mainNavPage.Name))</a>
+                                </li>
+                            }
+                            @foreach (Link link in navigationLinks)
+                            {
+                                // The source marks a link active by an exact path match plus an ancestor
+                                // walk, and gives the current page's link a "current" marker.
+                                bool active = link.Type == LinkType.Content
+                                    && Varmelast.Umbraco.Models.ThemeChrome.IsActiveLink(currentUrl, link.Url);
+                                <li class="@(active ? "active" : null)">
+                                    <a href="@link.Url" aria-current="@(active ? "page" : null)"
+                                       target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
+                                       rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
+                                </li>
+                            }
+                            @* The live markup carries ONE language link: the one you can switch TO, not the one you are
+                               reading. Default is Danish, so a fresh visitor sees only EN; once they have switched,
+                               only DA. Showing both would offer a switch to the language already being served.
 
-                       Model is dynamic on this layout (it inherits the non-generic UmbracoViewPage),
-                       so the current page's id is captured once in the code block and compared as an
-                       int - reading Model.Id inside the loop compiles it as a method group. *@
-                    @foreach (IPublishedContent mainNavPage in mainNavPages)
-                    {
-                        bool isMainNavCurrent = mainNavPage.Id == currentPageId;
-                        <li class="@(isMainNavCurrent ? "active" : null)">
-                            <a href="@mainNavPage.Url()" aria-current="@(isMainNavCurrent ? "page" : null)">@(Varmelast.Umbraco.Models.ThemeChrome.NavTitle(mainNavPage.Value<string>("navTitle"), mainNavPage.Name))</a>
-                        </li>
-                    }
-                    @foreach (Link link in navigationLinks)
-                    {
-                        // The source marks a link active by an exact path match plus an ancestor
-                        // walk, and gives the current page's link a "current" marker.
-                        bool active = link.Type == LinkType.Content
-                            && Varmelast.Umbraco.Models.ThemeChrome.IsActiveLink(currentUrl, link.Url);
-                        <li class="@(active ? "active" : null)">
-                            <a href="@link.Url" aria-current="@(active ? "page" : null)"
-                               target="@(string.IsNullOrWhiteSpace(link.Target) ? null : link.Target)"
-                               rel="@(link.Target == "_blank" ? "noopener" : null)">@link.Name</a>
-                        </li>
-                    }
-                    @* The live markup carries ONE language link: the one you can switch TO, not the one you are
-                       reading. Default is Danish, so a fresh visitor sees only EN; once they have switched,
-                       only DA. Showing both would offer a switch to the language already being served.
+                               A plain link cannot write a cookie, so it goes through the language controller,
+                               which writes the cookie and redirects back. returnUrl keeps the visitor on the page
+                               they were reading. *@
+                            <li>
+                                <a href="/language/@switchLanguageCode?returnUrl=@Uri.EscapeDataString(Context.Request.Path)"
+                                   lang="@switchLanguageCode" hreflang="@switchLanguageCode">@switchLanguageLabel</a>
+                            </li>
+                        </ul>
 
-                       A plain link cannot write a cookie, so it goes through the language controller,
-                       which writes the cookie and redirects back. returnUrl keeps the visitor on the page
-                       they were reading. *@
-                    <li class="varmelast-header__lang">
-                        <a href="/language/@switchLanguageCode?returnUrl=@Uri.EscapeDataString(Context.Request.Path)"
-                           lang="@switchLanguageCode" hreflang="@switchLanguageCode">@switchLanguageLabel</a>
-                    </li>
-                </ul>
-
-                @if (!string.IsNullOrWhiteSpace(contactName) || addressLines.Length > 0 || !string.IsNullOrWhiteSpace(contactPhone) || !string.IsNullOrWhiteSpace(contactEmail))
-                {
-                    @* The source hides this block on desktop and shows it centred inside the open
-                       mobile overlay, same for both menu states. *@
-                    <small class="varmelast-header__contact">
-                        @if (!string.IsNullOrWhiteSpace(contactName)) { @contactName <br/> }
-                        @foreach (string line in addressLines) { @line <br/> }
-                        @if (!string.IsNullOrWhiteSpace(contactPhone)) { <text>T: @contactPhone</text> <br/> }
-                        @* The live site writes the address as "name (a) domain" so it cannot be scraped. *@
-                        @if (!string.IsNullOrWhiteSpace(contactEmail)) { <text>M: @contactEmailDisplay</text> }
-                    </small>
-                }
-            </nav>
+                        @if (!string.IsNullOrWhiteSpace(contactName) || addressLines.Length > 0 || !string.IsNullOrWhiteSpace(contactPhone) || !string.IsNullOrWhiteSpace(contactEmail))
+                        {
+                            @* The source hides this block on desktop and shows it centred inside the open
+                               mobile overlay, same for both menu states. *@
+                            <small>
+                                @if (!string.IsNullOrWhiteSpace(contactName)) { @contactName <br/> }
+                                @foreach (string line in addressLines) { @line <br/> }
+                                @if (!string.IsNullOrWhiteSpace(contactPhone)) { <text>T: @contactPhone</text> <br/> }
+                                @* The live site writes the address as "name (a) domain" so it cannot be scraped. *@
+                                @if (!string.IsNullOrWhiteSpace(contactEmail)) { <text>M: @contactEmailDisplay</text> }
+                            </small>
+                        }
+                    </nav>
+                </div>
+            </div>
         </div>
     </header>
 
