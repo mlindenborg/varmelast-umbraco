@@ -20,6 +20,25 @@
     // and the footer logo point at the same place.
     string homeUrl = "/";
 
+    // The main navigation (the header's list below): the top-level pages whose Navigation tab has
+    // "Show in main navigation" on, in tree order - which is the order an editor controls by dragging
+    // in the backoffice. A page with no value at all (one created before the tab) is still shown,
+    // because the tab's value pass defaults every existing page to on and a missing value must not
+    // silently drop a page out of the menu. The folder types are excluded: a Components folder is a
+    // container, and listing it would put "Components" in the reader's menu.
+    //
+    // The title is the Navigation tab's "Title in navigation", falling back to the page name.
+    IEnumerable<IPublishedContent> mainNavPages = homePage is null
+        ? Enumerable.Empty<IPublishedContent>()
+        : homePage.Children().Where(c => c.ContentType.Alias != "pageComponentsFolder" &&
+                                         c.ContentType.Alias != "globalComponentsFolder" &&
+                                         c.Value<bool>("showInMainNav", defaultValue: true));
+
+    // The current page's id, read once here rather than in the header's foreach: inside a loop over
+    // strongly-typed IPublishedContent, Razor binds a bare Model.Id to the loop variable, which
+    // compiles as a method group instead of a value.
+    int currentPageId = Model.Id;
+
     // The live page's body class. "home" is the load-bearing one: the live stylesheet's
     // body.home{background:#f5f5f5} is what puts the grey under the whole home page, and that rule
     // only matches a body carrying the class. VU-40 deleted this theme's own copy of the rule because
@@ -191,6 +210,19 @@
 
             <nav id="varmelast-nav" class="varmelast-header__nav" aria-label="Hovednavigation">
                 <ul>
+                    @* The main navigation: the top-level pages whose Navigation tab shows them in the main
+                       navigation, in tree order.
+
+                       Model is dynamic on this layout (it inherits the non-generic UmbracoViewPage),
+                       so the current page's id is captured once in the code block and compared as an
+                       int - reading Model.Id inside the loop compiles it as a method group. *@
+                    @foreach (IPublishedContent mainNavPage in mainNavPages)
+                    {
+                        bool isMainNavCurrent = mainNavPage.Id == currentPageId;
+                        <li class="@(isMainNavCurrent ? "active" : null)">
+                            <a href="@mainNavPage.Url()" aria-current="@(isMainNavCurrent ? "page" : null)">@(Varmelast.Umbraco.Models.ThemeChrome.NavTitle(mainNavPage.Value<string>("navTitle"), mainNavPage.Name))</a>
+                        </li>
+                    }
                     @foreach (Link link in navigationLinks)
                     {
                         // The source marks a link active by an exact path match plus an ancestor

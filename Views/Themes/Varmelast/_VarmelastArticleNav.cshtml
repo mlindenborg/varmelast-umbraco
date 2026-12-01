@@ -36,12 +36,11 @@
                                        c.Value<bool>("showInSecondaryNav", defaultValue: true))
         : Enumerable.Empty<IPublishedContent>();
 
-    // The navigation title, falling back to the page name. One title serves both navigations - the
-    // main navigation is not built yet (VU-35 is unmerged), and this partial is the secondary one.
-    static string NavTitle(IPublishedContent page) =>
-        page.Value<string>("navTitle") is { Length: > 0 } title ? title : page.Name;
-
-    string parentTitle = parent is not null ? NavTitle(parent) : string.Empty;
+    // The navigation titles come from the shared ThemeChrome helper, so this list and the header's
+    // main navigation cannot drift on what the navigation is called.
+    string parentTitle = parent is not null
+        ? Varmelast.Umbraco.Models.ThemeChrome.NavTitle(parent.Value<string>("navTitle"), parent.Name)
+        : string.Empty;
 }
 
 @if (hasSection && siblings.Any())
@@ -56,7 +55,8 @@
             @foreach (IPublishedContent sibling in siblings)
             {
                 bool isCurrent = sibling.Id == Model.Id;
-                string siblingTitle = NavTitle(sibling);
+                string siblingTitle = Varmelast.Umbraco.Models.ThemeChrome.NavTitle(
+                    sibling.Value<string>("navTitle"), sibling.Name);
 
                 // The source carries class="" on every non-current item and link, not a missing
                 // attribute - the compiled CSS may well address both, so the empty one is emitted.

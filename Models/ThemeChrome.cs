@@ -12,6 +12,13 @@ namespace Varmelast.Umbraco.Models;
 // theme decision.
 public static class ThemeChrome
 {
+    // The name a navigation shows for a page: the Navigation tab's "Title in navigation" when one is
+    // set, and the page name otherwise. Shared by the main navigation (_VarmelastLayout.cshtml) and
+    // the article's secondary navigation (_VarmelastArticleNav.cshtml) so the two cannot drift -
+    // both also fall back to the name, which is what a page created before the tab owned showed.
+    public static string NavTitle(string? navigationTitle, string pageName) =>
+        string.IsNullOrWhiteSpace(navigationTitle) ? pageName : navigationTitle;
+
     /// <summary>
     /// A plain scheme+host+path canonical build - no Umbraco absolute-URL provider plumbing needed.
     /// modelUrl is expected to come from IPublishedContent.Url() at the call site.
