@@ -393,269 +393,44 @@
 }
 
 /* ---------------------------------------------------------------- header
-   Source: base/_header.scss (VU-35), ported. The source's grid classes are replaced with plain
-   CSS; rem-calc(n) becomes n/16 rem; breakpoint() becomes plain media queries (small only 639px,
-   medium down 1023px).
+   The live page's header markup and its .header/.header__* styles both come from the
+   compiled stylesheet (wwwroot/assets/css/themes/app.varmelast.css): the white fixed bar,
+   the Foundation grid, .header__nav ul{text-align:right}, the burger/x buttons and the
+   .header--is-active mobile overlay. Only what that sheet does not provide lives here.
 
-   The source header is position: fixed, so <main> is offset by the header height rather than the
-   header consuming flow space - and the hero's own first-child negative margin (small only) is
-   what slides it under the bar, matching the source. */
+   VU-35 ported the header--inverse variant and re-implemented the grid in flex, so this
+   theme carried its own .varmelast-header* rules - a second set styling the same element,
+   which is how the bar ended up dark blue with the nav beside the logo instead of
+   right-aligned in its cell. Those rules are deleted; see the header markup in
+   _VarmelastLayout.cshtml. */
 
-.varmelast-header {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 1000; /* the source's z-index */
-    height: var(--vl-header-desktop-height);
-    background: var(--vl-header-inverse-bg); /* header--inverse */
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
-    color: var(--vl-white);
-}
-
-.varmelast-header__inner {
-    display: flex;
-    align-items: center;
-    gap: 40px;
-    height: 100%;
-    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
-    margin: 0 auto;
-    padding: 0 30px; /* $vl-grid-container-padding */
-}
-
-.varmelast-header a {
-    color: inherit;
-    text-decoration: none;
-}
-
-.varmelast-header__brand {
-    display: flex;
-    align-items: center;
-    flex-shrink: 0;
-}
-
-.varmelast-header__brand img {
+/* The media-picked logo. The compiled sheet's .header__logo a paints the site's own SVG as a
+   background image, but that file is not shipped here, so the <img> is the only thing that can
+   put a logo on the bar - and it carries alt text a decorative background cannot. */
+.header__logo a img {
     display: block;
-    width: var(--vl-header-logo-width); /* $vl-header-logo-v1-width */
-    height: var(--vl-header-logo-height); /* $vl-header-logo-v1-height */
+    width: 100%;
+    height: 100%;
     object-fit: contain;
 }
 
-.varmelast-header__name {
-    font-size: 24px;
-    font-weight: 700;
-}
-
-/* The source's __nav ul: inline, right-aligned, active link underlined on top. */
-.varmelast-header__nav ul {
-    display: flex;
-    align-items: center;
-    gap: 30px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.varmelast-header__nav a {
-    display: block;
-    color: var(--vl-white); /* the source's inverse nav colour */
-    border-top: 4px solid transparent;
-}
-
-.varmelast-header__nav li.active a,
-.varmelast-header__nav a.current {
-    border-top-color: var(--vl-header-desktop-nav-active-border);
-}
-
-.varmelast-header__lang a {
-    font-weight: 700;
-}
-
-/* The source hides the contact block on desktop and shows it centred in the mobile overlay. */
-.varmelast-header__contact {
-    display: none;
-}
-
-/* Both buttons are hidden unless JS can drive them. */
-.varmelast-header__toggle,
-.varmelast-header__close {
-    display: none;
-    width: 50px;
-    height: 50px;
-    margin-left: auto;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    cursor: pointer;
-}
-
-.varmelast-header__toggle span[aria-hidden],
-.varmelast-header__close span[aria-hidden] {
-    position: relative;
-    display: block;
-    width: 30px;
-    height: 2px;
-    margin: 0 auto;
-    background: currentColor;
-}
-
-/* Burger: three bars. */
-.varmelast-header__toggle span[aria-hidden]::before,
-.varmelast-header__toggle span[aria-hidden]::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    width: 30px;
-    height: 2px;
-    background: currentColor;
-}
-
-.varmelast-header__toggle span[aria-hidden]::before { top: -7px; }
-.varmelast-header__toggle span[aria-hidden]::after { top: 7px; }
-
-/* Close: an x. */
-.varmelast-header__close span[aria-hidden]::before,
-.varmelast-header__close span[aria-hidden]::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 30px;
-    height: 2px;
-    background: currentColor;
-    transform: translate(-50%, -50%);
-}
-
-.varmelast-header__close span[aria-hidden]::before { transform: translate(-50%, -50%) rotate(45deg); }
-.varmelast-header__close span[aria-hidden]::after { transform: translate(-50%, -50%) rotate(-45deg); }
-
-/* Screen-reader-only text, so the icon-only buttons have accessible names. */
-.varmelast-visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-}
-
-.varmelast-header a:focus-visible,
-.varmelast-header__toggle:focus-visible,
-.varmelast-header__close:focus-visible {
+/* Focus rings for the header's own interactive elements: the compiled sheet's reset does not
+   give these a visible one. */
+.header a:focus-visible,
+.header__burger:focus-visible,
+.header__x:focus-visible {
     outline: 2px solid var(--vl-green);
     outline-offset: 2px;
 }
 
-/* breakpoint(medium down) - the source only tightens the nav spacing. */
-@media (max-width: 1023px) {
-    .varmelast-header__nav ul {
-        gap: 15px;
-    }
-
-    .varmelast-header__inner {
-        gap: 20px;
-    }
+/* Below 760px the compiled sheet hides .header__nav and shows the burger instead. With no
+   JavaScript the burger cannot open anything, so the links stay visible and reachable - the
+   live site hides them either way, and this is the one place this theme deliberately differs.
+   The "js" class is set by js/themes/varmelast-nav.js. */
+html:not(.js) .header__nav {
+    display: block;
 }
-
-/* breakpoint(small only) - the full-screen overlay menu, as the source's --is-active state. */
-@media (max-width: 639px) {
-    .varmelast-header {
-        height: var(--vl-header-mobile-height);
-    }
-
-    .varmelast-header__brand img {
-        width: var(--vl-header-logo-width-small); /* $vl-header-logo-v1-width-small */
-    }
-
-    .js .varmelast-header__toggle {
-        display: block;
-    }
-
-    .varmelast-header__nav {
-        display: none;
-    }
-
-    .js .varmelast-header.is-open {
-        top: 0;
-        bottom: 0;
-        height: auto;
-        overflow-y: auto;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__toggle {
-        display: none;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__close {
-        display: block;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__nav {
-        display: block;
-        position: absolute;
-        top: 20%; /* the source's top: 20% */
-        left: 0;
-        right: 0;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__nav ul {
-        display: block;
-        text-align: center;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__nav li {
-        display: block;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__nav a {
-        font-size: 1.375rem; /* rem-calc(22) */
-        height: auto;
-        line-height: normal;
-        padding: 0.75rem 0.9375rem; /* rem-calc(12 15) */
-        border-top: 0;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__nav li.active a {
-        border-top: 0;
-        text-decoration: underline;
-    }
-
-    .js .varmelast-header.is-open .varmelast-header__contact {
-        display: block;
-        margin-top: 2.5rem; /* rem-calc(40) */
-        text-align: center;
-    }
-}
-
-/* The source's html.nav-is-active page lock. */
-.nav-is-active .varmelast-header {
-    overflow: visible;
-}
-
-/* ---------------------------------------------------------------- split box (VU-30)
-   Sources: components/_split-box.scss, _split-media-box.scss, _fact-box.scss, and the
-   arrow-unordered-list mixin from abstracts/mixins/_index.scss. Ported. The source's Foundation
-   grid classes are replaced with plain CSS, rem-calc(n) becomes n/16 rem, and breakpoint() becomes
-   plain media queries (small only 759px, medium only 760-1023px).
-
-   The column width is a choice per box, not a count derived from how many children exist: the live
-   quarter row is large-6 medium-12 plus two large-3 medium-6, which no child count can express.
-
-   Not ported:
-   - the wow/motion-ui entrance animation, same reason as the hero: it hides content until JS runs
-   - the source's __footer a.icon-lock treatment: the __footer itself IS ported below, but nothing
-     in the live markup adds icon-lock to a footer link, and it only exists to hang a lock icon off
-     a link type the site does not use
-   - --primary: the live css styles only --secondary and --tertiary, so a card marked --primary in the
-     live markup is simply unstyled. No option for a class that styles nothing.
-   - ~120 lines of vue-form-wizard / fd-form CSS that leaked into _split-media-box.scss, unrelated to
-     this component
-
-   The source's breakpoint() row margins (.cell:nth-child(n) & { margin-bottom: 30px }) are also not
+) are also not
    repeated here: the grid's gap already supplies them, so re-adding them would double the row
    spacing. The source needed them because Foundation's grid has no row gap. */
 
