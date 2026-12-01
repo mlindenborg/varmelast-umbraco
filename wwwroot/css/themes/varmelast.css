@@ -443,7 +443,7 @@
 html:not(.js) .header__nav {
     display: block;
 }
-) are also not
+/* The source's breakpoint() row margins (.cell:nth-child(n) & { margin-bottom: 30px }) are also not
    repeated here: the grid's gap already supplies them, so re-adding them would double the row
    spacing. The source needed them because Foundation's grid has no row gap. */
 
@@ -664,7 +664,7 @@ html:not(.js) .header__nav {
 
    The source's two files differ only in which side the text sits on, so the side is a modifier
    class. Both put the IMAGE first at the small breakpoint, so the image is first in the markup and
-   the modifier only reorders above it - that is what the source's small-order-*/medium-order-*
+   the modifier only reorders above it - that is what the source's small-order-* and medium-order-*
    classes do, and source order already matches it.
 
    The image is used twice, as in the source: the cell carries it as a cover background above the
