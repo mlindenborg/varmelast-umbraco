@@ -25,7 +25,9 @@
 @if (hasAnything)
 {
     @* The two cells are the source's medium-5/large-6 and medium-7/large-6. This project's grid reads
-       the spans off data attributes instead of Foundation's cell classes - see the split box. *@
+       the spans off data attributes instead of Foundation's cell classes, and __inner is not
+       capped - it fills the article page's main column, which the page has already put inside
+       .grid-container. See the note in varmelast.css. *@
     <div class="dayahead-plan">
         <div class="dayahead-plan__inner">
             <div data-span-medium="5" data-span="6">

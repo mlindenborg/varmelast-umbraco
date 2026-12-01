@@ -946,9 +946,10 @@ html:not(.js) .header__nav {
    Foundation's breakpoint() as plain media queries.
 
    The BEM class names are the source's own, unchanged. What changes is the grid: the source's
-   grid-x grid-padding-x with medium-5/large-6 cells becomes this project's own grid, exactly as
-   the split box does - __inner is the 12-column grid capped at the container width while the white
-   band spans the viewport, and each cell declares its own spans.
+   grid-x grid-padding-x with medium-5/large-6 cells becomes this project's own 12-column grid,
+   and each cell declares its own spans. Unlike the split box, __inner is NOT capped at the
+   container width - it fills the column it is placed in, which is the article page's main column
+   and is already inside .grid-container. See the note on __inner below for why.
 
    Two deliberate departures from the source:
      - outline:none on the circle is not ported. The circle carries the tooltip and is focusable,
@@ -970,13 +971,19 @@ html:not(.js) .header__nav {
 }
 
 /* The source's grid-x grid-padding-x. A real 12-column grid, so the two cells below declare their
-   own spans rather than the section counting anything. */
+   own spans rather than the section counting anything.
+
+   Deliberately NOT capped and NOT padded, unlike the split box: the live .dayahead-plan carries
+   none of that either - .dayahead-plan{background:#fff;padding:3.125rem 0;margin-bottom:3.125rem}
+   and nothing else, with the grid-container and its cell padding coming from the page around it.
+   This component is picked into the article page's main column, which already sits inside
+   .grid-container and .grid-padding-x, so the column caps the width and its own 10px cell padding
+   is the edge. A max-width plus 30px of padding here is what pushed the plan's text 30px in from
+   the article body directly above it. The article's fact box is flush in the same column, for the
+   same reason. */
 .dayahead-plan__inner {
     display: grid;
     grid-template-columns: repeat(12, 1fr);
-    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
-    margin: 0 auto;
-    padding: 0 30px; /* $vl-grid-container-padding */
     column-gap: 30px;
 }
 
