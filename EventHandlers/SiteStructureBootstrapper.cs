@@ -67,9 +67,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     //
     // varmelastPartnerItem is deliberately absent: it is a CHILD of a varmelastPartnersComponent,
     // not a page-level component, so it must not appear in the "Page Components" picker. It is
-    // wired in EnsurePartnersComponentTypeAsync instead.
+    // wired in EnsurePartnersComponentTypeAsync instead. The two day-ahead plan child types are
+    // absent for the same reason and wired in EnsureDayaheadPlanComponentTypeAsync.
     private static readonly string[] ComponentAliases =
-        { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent", "varmelastSplitBoxComponent", "varmelastSplitTextBoxComponent" };
+        { "varmelastHeroComponent", "varmelastPartnersComponent", "varmelastKeyFiguresComponent", "varmelastSplitBoxComponent", "varmelastSplitTextBoxComponent", "varmelastDayaheadPlanComponent" };
 
     // Every content type whose text is page content, and therefore needs a language version
     // (VU-7). Distinct from ComponentAliases, which is about where a component may be created: this
@@ -98,6 +99,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         "varmelastSplitMediaBoxComponent",
         "varmelastFactBoxComponent",
         "varmelastSplitTextBoxComponent",
+
+        // Day-ahead plan (VU-46), plus the two child kinds its list and legend are made of.
+        "varmelastDayaheadPlanComponent",
+        "varmelastDayaheadPlanItem",
+        "varmelastDayaheadPlanLegendItem",
     };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
@@ -195,6 +201,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // section and its tiles must be allowed into those folders by the ComponentAliases loop
         // further down.
         IContentType? partnersType = await EnsurePartnersComponentTypeAsync(userKey);
+
+          // Day-ahead Plan (VU-46). After the folders exist above, same reason as the section types:
+          // the section must be allowed into them by the ComponentAliases loop further down.
+          await EnsureDayaheadPlanComponentTypeAsync(userKey);
 
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
@@ -703,6 +713,216 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         _logger.LogInformation("Created the varmelastPartnersComponent content type.");
         return partnersType;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Day-ahead Plan (VU-46)
+    // ---------------------------------------------------------------------------------------------
+
+    // The section: a title, a subtitle, a legend and a timeline.
+    //
+    // The legend and the timeline are two child TYPES rather than one repeatable field, because
+    // Umbraco has no repeatable field without a Block List and every other section in this project
+    // is built from child nodes (the partner tiles, the split box's two box types). An editor creates
+    // the legend entries and the plan entries under the section, in one tree, and each kind only
+    // offers the fields it has.
+    private async Task<IContentType?> EnsureDayaheadPlanComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastDayaheadPlanComponent");
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+
+        if (existing is null)
+        {
+            if (textstring is null)
+            {
+                _logger.LogWarning("Could not resolve the Textstring data type - skipping varmelastDayaheadPlanComponent.");
+                return null;
+            }
+
+            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title", Mandatory = true });
+            if (textarea is not null)
+            {
+                // The subtitle is a sentence, not a label, so it gets the textarea the rest of this
+                // project gives body text. Not mandatory: an empty one simply renders no <p>.
+                propertyGroup.PropertyTypes!.Add(
+                    new PropertyType(_shortStringHelper, textarea, "subtitle") { Name = "Subtitle" });
+            }
+
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = "varmelastDayaheadPlanComponent",
+                    Name = "Day-ahead Plan (Varmelast)",
+                    Icon = "icon-time",
+                    AllowedAsRoot = false,
+                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return null;
+            }
+
+            _logger.LogInformation("Created the varmelastDayaheadPlanComponent content type.");
+        }
+        else
+        {
+            // Heal path, for an install whose section predates these properties. Exactly the split
+            // box's bug in reverse: there the section existed, so the property heal never ran.
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, existing,
+                "content", "title", "Title", textstring, userKey,
+                groupName: "Content", createGroupIfMissing: true);
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, existing,
+                "content", "subtitle", "Subtitle", textarea, userKey,
+                groupName: "Content", createGroupIfMissing: true);
+        }
+
+        // Both child kinds, allowed under the section. Ensured OUTSIDE the create-only block above,
+        // so a section that already exists still gets them - the split box's children are ensured the
+        // same way, for the same reason.
+        IContentType? itemType = await EnsureDayaheadPlanItemTypeAsync(userKey);
+        if (itemType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, existing, itemType.Alias, userKey);
+        }
+
+        IContentType? legendType = await EnsureDayaheadPlanLegendItemTypeAsync(userKey);
+        if (legendType is not null)
+        {
+            await ContentTypeEnsure.EnsureChildTypeAllowedAsync(
+                _contentTypeService, _logger, existing, legendType.Alias, userKey);
+        }
+
+        return existing;
+    }
+
+    // One row of the timeline: a time, a title, and the circle that carries the tooltip. A CHILD of
+    // the section, deliberately not page-pickable: a single row means nothing without the section's
+    // title and legend around it.
+    private async Task<IContentType?> EnsureDayaheadPlanItemTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastDayaheadPlanItem");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        if (textstring is null || trueFalse is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring or Truefalse data type - skipping varmelastDayaheadPlanItem.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+
+        // "7.45" is a text label, not a time property: the source prints it verbatim into a 40px
+        // box, and an Umbraco time property would re-format it. Textstring keeps the editor's string.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "time") { Name = "Time", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title", Mandatory = true });
+        if (textarea is not null)
+        {
+            // The tooltip text. A textarea because it can run to a sentence or two.
+            propertyGroup.PropertyTypes!.Add(
+                new PropertyType(_shortStringHelper, textarea, "tooltip") { Name = "Tooltip" });
+        }
+
+        // Checked means grey, unchecked green - the source's --secondary modifier on the circle.
+        // Not mandatory, and its label says so, so an editor never has to guess.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "secondary") { Name = "Secondary (grey)" });
+
+        // The source's --offset modifier, which shifts the row right and turns its arrow. A checkbox
+        // rather than an alternating rule because the two live plans stagger differently: the
+        // day-ahead plan starts flat and offsets every second row, the intraday plan starts offset
+        // and offsets every second row from there. Index parity cannot produce both.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "offset") { Name = "Offset the row" });
+
+        var itemType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastDayaheadPlanItem",
+            Name = "Day-ahead Plan Item (Varmelast)",
+            Icon = "icon-flag",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, itemType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastDayaheadPlanItem content type.");
+        }
+
+        return created;
+    }
+
+    // One row of the legend: a label plus the same green/grey choice as a plan row's circle.
+    private async Task<IContentType?> EnsureDayaheadPlanLegendItemTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get("varmelastDayaheadPlanLegendItem");
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        if (textstring is null || trueFalse is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring or Truefalse data type - skipping varmelastDayaheadPlanLegendItem.");
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "secondary") { Name = "Secondary (grey)" });
+
+        var legendType = new ContentType(_shortStringHelper, -1)
+        {
+            Alias = "varmelastDayaheadPlanLegendItem",
+            Name = "Day-ahead Plan Legend Item (Varmelast)",
+            Icon = "icon-flag",
+            AllowedAsRoot = false,
+            PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+        };
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService, _logger, legendType, userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the varmelastDayaheadPlanLegendItem content type.");
+        }
+
+        return created;
     }
 
     // ---------------------------------------------------------------------------------------------

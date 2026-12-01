@@ -1,0 +1,125 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Renders one varmelastDayaheadPlanComponent node (VU-46): a title, a subtitle, a legend and a
+    // timeline. Ported from the live markup at /lastfordeling/varmeplaner, which carries TWO of these
+    // on one page (Day-ahead plan and Intraday-plan), so the type is a page-level component rather
+    // than a singleton.
+    //
+    // The legend and the timeline are two child TYPES, not one repeatable field, and the two are
+    // picked apart by alias rather than position - an editor can put a legend entry anywhere among
+    // the plan rows and each still lands in the column it belongs in.
+    //
+    // Every read is defensive: an editor can blank any field, so a half-filled section still renders
+    // the half it has rather than throwing.
+    string? title = Model.Value<string>("title");
+    string? subtitle = Model.Value<string>("subtitle");
+
+    IEnumerable<IPublishedContent> legendItems =
+        Model.Children().Where(c => c.ContentType.Alias == "varmelastDayaheadPlanLegendItem");
+    IEnumerable<IPublishedContent> planItems =
+        Model.Children().Where(c => c.ContentType.Alias == "varmelastDayaheadPlanItem");
+
+    bool hasAnything = !string.IsNullOrWhiteSpace(title) || legendItems.Any() || planItems.Any();
+}
+@if (hasAnything)
+{
+    @* The two cells are the source's medium-5/large-6 and medium-7/large-6. This project's grid reads
+       the spans off data attributes instead of Foundation's cell classes - see the split box. *@
+    <div class="dayahead-plan">
+        <div class="dayahead-plan__inner">
+            <div data-span-medium="5" data-span="6">
+                @* The live markup's heading level is h3, and the whole component sits under the
+                   article's h1, so h3 is kept rather than promoted. *@
+                @if (!string.IsNullOrWhiteSpace(title))
+                {
+                    <h3>@title</h3>
+                }
+                @if (!string.IsNullOrWhiteSpace(subtitle))
+                {
+                    <p>@subtitle</p>
+                }
+                @if (legendItems.Any())
+                {
+                    <div class="dayahead-plan__legend">
+                        <ul>
+                            @foreach (IPublishedContent legendItem in legendItems)
+                            {
+                                // Uppercased by CSS, so an editor types "Varmelast" and gets VARMELAST.
+                                string? legendTitle = legendItem.Value<string>("title");
+                                bool legendSecondary = legendItem.Value<bool>("secondary");
+
+                                <li>
+                                    <div class="dayahead-plan__circle has-tip@(legendSecondary ? " dayahead-plan__circle--secondary" : null)"></div>
+                                    @if (!string.IsNullOrWhiteSpace(legendTitle))
+                                    {
+                                        <span>@legendTitle</span>
+                                    }
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+            <div data-span-medium="7" data-span="6">
+                @if (planItems.Any())
+                {
+                    <div class="dayahead-plan__list">
+                        <ul>
+                            @foreach (IPublishedContent planItem in planItems)
+                            {
+                                string? time = planItem.Value<string>("time");
+                                string? itemTitle = planItem.Value<string>("title");
+                                string? tooltip = planItem.Value<string>("tooltip");
+                                bool secondary = planItem.Value<bool>("secondary");
+                                bool offset = planItem.Value<bool>("offset");
+
+                                // Razor's title="@tooltip" encodes the value, but an unfilled field
+                                // must not print an empty title attribute, which some browsers
+                                // render as an empty tooltip bubble. So the attribute is built whole
+                                // here and encoded by hand - a quote in the text cannot break out of
+                                // it, and nothing is emitted when the field is blank.
+                                string titleAttribute = string.IsNullOrWhiteSpace(tooltip)
+                                    ? string.Empty
+                                    : " title=\"" + System.Net.WebUtility.HtmlEncode(tooltip) + "\"";
+
+                                <li class="dayahead-plan__item@(offset ? " dayahead-plan__item--offset" : null)">
+                                    @if (!string.IsNullOrWhiteSpace(time))
+                                    {
+                                        <div class="dayahead-plan__item-time">@time</div>
+                                    }
+                                    <div class="dayahead-plan__item-title">
+                                        @* The tooltip attributes are the live markup's Foundation set.
+                                           They carry no behaviour here - no tooltip library is loaded -
+                                           but they are what the live markup prints, and they power a
+                                           tooltip if one is ever added. title is the one that works
+                                           today: the browser's own tooltip, on hover. It is emitted
+                                           only when there is text, so an unfilled field cannot raise
+                                           an empty tooltip bubble.
+
+                                           has-tip is the live markup's own marker class: inert here,
+                                           but the hook a tooltip library would use, so it is kept.
+
+                                           Two live attributes are deliberately dropped:
+                                           data-allow-html="true", which would let an editor inject
+                                           markup into a tooltip, and tabindex="1", which is not a
+                                           legal tab order - the circle takes tabindex="0" so it is
+                                           reachable in the page's own order, and the stylesheet gives
+                                           it a focus ring. *@
+                                        <div class="dayahead-plan__circle has-tip@(secondary ? " dayahead-plan__circle--secondary" : null)"
+                                             data-tooltip data-position="left" data-alignment="center" data-h-offset="20"
+                                             tabindex="0"@titleAttribute></div>
+                                        @if (!string.IsNullOrWhiteSpace(itemTitle))
+                                        {
+                                            <span>@itemTitle</span>
+                                        }
+                                    </div>
+                                </li>
+                            }
+                        </ul>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+}

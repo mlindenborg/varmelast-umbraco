@@ -56,6 +56,19 @@
     --vl-hero-text-color: var(--vl-white);
     --vl-hero-link-color: var(--vl-green);
     --vl-hero-overlay-color: rgba(0, 38, 74, 0.6); /* $vl-hero-overlay-color */
+
+    /* day-ahead plan (VU-46) */
+    --vl-dayahead-plan-circle-color: var(--vl-green); /* $vl-dayahead-plan-circle-color = $vl-green */
+    --vl-dayahead-plan-circle-color--secondary: var(--vl-grey-dark); /* $vl-dayahead-plan-circle-color--secondary = $vl-grey-dark */
+    /* Sass's lighten() has no CSS equivalent, so the source's lighten(..., 20%) ring border and
+       lighten(..., 30%) hover ring are pasted as the hex values Sass compiles them to. Both are
+       verified against the live site's own compiled stylesheet, which prints #b1e1a2, #c2cbd7,
+       #d1edc9 and #e1e5eb. */
+    --vl-dayahead-plan-circle-border: #B1E1A2;
+    --vl-dayahead-plan-circle-border--secondary: #C2CBD7;
+    --vl-dayahead-plan-circle-ring: #D1EDC9;
+    --vl-dayahead-plan-circle-ring--secondary: #E1E5EB;
+    --vl-dayahead-plan-arrow: url('/assets/images/themes/arrow-left-blue.svg');
 }
 
 
@@ -925,5 +938,259 @@ html:not(.js) .header__nav {
     .varmelast-footer__logo {
         width: var(--vl-header-logo-width-small-footer); /* $vl-header-logo-v1-width-small-footer */
         margin: 1.875rem auto 3.125rem; /* rem-calc(30 0 50 0) */
+    }
+}
+/* ---------------------------------------------------------------- day-ahead plan (VU-46)
+   Source: components/_dayahead-plan.scss, verified against the live site's own compiled
+   stylesheet - every declaration below is a direct port, with rem-calc(n) as n/16 rem and
+   Foundation's breakpoint() as plain media queries.
+
+   The BEM class names are the source's own, unchanged. What changes is the grid: the source's
+   grid-x grid-padding-x with medium-5/large-6 cells becomes this project's own grid, exactly as
+   the split box does - __inner is the 12-column grid capped at the container width while the white
+   band spans the viewport, and each cell declares its own spans.
+
+   Two deliberate departures from the source:
+     - outline:none on the circle is not ported. The circle carries the tooltip and is focusable,
+       so it needs a focus ring; a visible one replaces it further down.
+     - data-allow-html="true" is not emitted by the view. The live site's tooltips are plain text,
+       and the attribute would let a future tooltip library inject whatever an editor typed.
+
+   The hover pulse IS ported: it is pure CSS keyframes, needs no JavaScript, and without it the
+   ring behind the circle would sit there permanently instead of scaling out from under it. */
+
+.dayahead-plan {
+    background: var(--vl-white); /* $vl-white */
+    padding: 3.125rem 0; /* rem-calc(50 0) */
+    margin-bottom: 3.125rem; /* rem-calc(50) */
+}
+
+.dayahead-plan p {
+    font-size: 0.875rem; /* rem-calc(14) */
+}
+
+/* The source's grid-x grid-padding-x. A real 12-column grid, so the two cells below declare their
+   own spans rather than the section counting anything. */
+.dayahead-plan__inner {
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    max-width: var(--vl-grid-container); /* $global-width = rem-calc(1370) */
+    margin: 0 auto;
+    padding: 0 30px; /* $vl-grid-container-padding */
+    column-gap: 30px;
+}
+
+/* Below medium the source's cells have no small-* class, so both are full width and stack. */
+.dayahead-plan__inner > * {
+    grid-column: 1 / -1;
+}
+
+/* breakpoint(medium) - the source's medium-5 / medium-7, 760-1023. */
+@media (min-width: 760px) {
+    .dayahead-plan__inner > [data-span-medium="5"] {
+        grid-column: span 5;
+    }
+
+    .dayahead-plan__inner > [data-span-medium="7"] {
+        grid-column: span 7;
+    }
+}
+
+/* breakpoint(large) - the source's large-6 / large-6, which overrides the medium spans. */
+@media (min-width: 1024px) {
+    .dayahead-plan__inner > [data-span="5"] {
+        grid-column: span 5;
+    }
+
+    .dayahead-plan__inner > [data-span="6"] {
+        grid-column: span 6;
+    }
+
+    .dayahead-plan__inner > [data-span="7"] {
+        grid-column: span 7;
+    }
+}
+
+.dayahead-plan__legend span {
+    font-size: 0.6875rem; /* rem-calc(11) */
+    text-transform: uppercase;
+}
+
+.dayahead-plan__legend ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.dayahead-plan__legend li {
+    display: block;
+    position: relative;
+    padding: 0.5rem 0 0.5rem 2.1875rem; /* rem-calc(8 0 8 35) */
+}
+
+.dayahead-plan__legend li .dayahead-plan__circle {
+    top: 0.5rem; /* rem-calc(8) */
+}
+
+.dayahead-plan__circle {
+    width: 1.75rem; /* rem-calc(28) */
+    height: 1.75rem; /* rem-calc(28) */
+    position: absolute;
+    left: 0;
+    top: 0;
+    border-radius: 50%;
+    border: 0.25rem solid var(--vl-dayahead-plan-circle-border); /* lighten(..., 20%) */
+    background-color: var(--vl-dayahead-plan-circle-color);
+}
+
+/* The white pip in the middle of the circle. */
+.dayahead-plan__circle:before {
+    content: '';
+    display: block;
+    width: 0.25rem; /* rem-calc(4) */
+    height: 0.25rem; /* rem-calc(4) */
+    background: var(--vl-white);
+    border-radius: 50%;
+    position: absolute;
+    left: calc(50% - 2px);
+    top: calc(50% - 2px);
+}
+
+/* The pulse ring. Parked BEHIND the circle (z-index -1) until hover scales it out. */
+.dayahead-plan__circle:after {
+    content: '';
+    display: block;
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: var(--vl-dayahead-plan-circle-ring); /* lighten(..., 30%) */
+    z-index: -1;
+}
+
+.dayahead-plan__circle--secondary {
+    border-color: var(--vl-dayahead-plan-circle-border--secondary);
+    background-color: var(--vl-dayahead-plan-circle-color--secondary);
+}
+
+.dayahead-plan__circle--secondary:after {
+    background: var(--vl-dayahead-plan-circle-ring--secondary);
+}
+
+/* The source's mui-animation(zoom(1 -> 3), fade(1 -> 0)), as plain keyframes. */
+.dayahead-plan__circle:hover {
+    cursor: pointer;
+}
+
+.dayahead-plan__circle:hover:after {
+    animation: vl-dayahead-plan-pulse 500ms forwards;
+    z-index: 0;
+}
+
+@keyframes vl-dayahead-plan-pulse {
+    from {
+        transform: scale(1);
+        opacity: 1;
+    }
+
+    to {
+        transform: scale(3);
+        opacity: 0;
+    }
+}
+
+/* Stands in for the source's outline:none. The circle is focusable because it carries the
+   tooltip, so removing its focus ring would strand a keyboard visitor with no indicator. */
+.dayahead-plan__circle:focus-visible {
+    outline: 2px solid var(--vl-dark-blue);
+    outline-offset: 3px;
+}
+
+.dayahead-plan__list {
+    margin: 1.25rem 0; /* rem-calc(20 0) */
+}
+
+.dayahead-plan__list ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* The source's clearfix mixin. Both children of an item are floated, so without it the item
+   collapses to nothing and the rows overlap. */
+.dayahead-plan__item:before,
+.dayahead-plan__item:after {
+    content: '';
+    display: table;
+}
+
+.dayahead-plan__item:after {
+    clear: both;
+}
+
+.dayahead-plan__item:last-child .dayahead-plan__item-title {
+    margin-bottom: 0;
+}
+
+/* The connecting arrow stops at the last row. */
+.dayahead-plan__item:last-child .dayahead-plan__item-title:after {
+    display: none;
+}
+
+.dayahead-plan__item--offset .dayahead-plan__item-title {
+    margin: 0.1875rem 0 3.4375rem 5rem; /* rem-calc(3 0 55 80) */
+    width: calc(100% - 120px);
+}
+
+.dayahead-plan__item--offset .dayahead-plan__item-title:after {
+    left: -15px;
+    transform: rotate(300deg);
+}
+
+.dayahead-plan__item-time {
+    display: block;
+    width: 2.5rem; /* rem-calc(40) */
+    text-align: right;
+    float: left;
+}
+
+.dayahead-plan__item-title {
+    display: block;
+    float: left;
+    width: calc(100% - 75px);
+    position: relative;
+    font-size: 0.875rem; /* rem-calc(14) */
+    margin: 0.1875rem 0 3.4375rem 2.1875rem; /* rem-calc(3 0 55 35) */
+    padding: 0 0 0 2.8125rem; /* rem-calc(0 0 0 45) */
+}
+
+.dayahead-plan__item-title .dayahead-plan__circle {
+    top: -0.3125rem; /* rem-calc(-5) */
+}
+
+/* The arrow that threads one row to the next. */
+.dayahead-plan__item-title:after {
+    content: '';
+    display: block;
+    width: 1.625rem; /* rem-calc(26) */
+    height: 1.0625rem; /* rem-calc(17) */
+    background-image: var(--vl-dayahead-plan-arrow);
+    background-repeat: no-repeat;
+    background-position: center;
+    background-size: contain;
+    position: absolute;
+    left: 22px;
+    bottom: calc(50% - 45px);
+    transform: rotate(235deg);
+}
+
+/* breakpoint(small only) */
+@media (max-width: 759px) {
+    .dayahead-plan {
+        padding: 0;
+    }
+
+    .dayahead-plan__legend {
+        margin-bottom: 1.875rem; /* rem-calc(30) */
     }
 }
