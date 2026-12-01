@@ -2224,15 +2224,25 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
                 bool changed = false;
 
+                // The two toggles are culture-variant properties - VU-7 set every content-bearing
+                // property on these types - and an invariant SetValue throws "Variation
+                // <null,<null> is not supported by the property type". That exception propagated
+                // out of the notification handler, so every boot ended with "An error occurred
+                // starting the application" and the parts of the bootstrap that run after this
+                // one never ran at all. Same culture the publish walk further down already uses.
+                string toggleCulture = contentType.Variations == ContentVariation.Culture
+                    ? "da"
+                    : Constants.System.InvariantCulture;
+
                 if (node.GetValue("showInMainNav") is null)
                 {
-                    node.SetValue("showInMainNav", true);
+                    node.SetValue("showInMainNav", true, toggleCulture);
                     changed = true;
                 }
 
                 if (node.GetValue("showInSecondaryNav") is null)
                 {
-                    node.SetValue("showInSecondaryNav", true);
+                    node.SetValue("showInSecondaryNav", true, toggleCulture);
                     changed = true;
                 }
 
