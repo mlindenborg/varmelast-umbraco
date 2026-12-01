@@ -42,10 +42,14 @@
     // `body` rule instead. "varmelast-page" is carried too because the live markup has it, though
     // nothing in either stylesheet selects on it.
     string? pageBodyClass = Varmelast.Umbraco.Models.ThemeChrome.BodyClass(Model.ContentType.Alias);
+
+    // True only for the home page. Two things hang off it: the body's "home" class (below), and the
+    // header's inverse variant - the live site's home page is the only one that uses it.
+    bool isHomePage = homePage is not null && Model.Id == homePage.Id;
     string bodyClass = string.Join(" ", new[]
         {
             "varmelast-page",
-            homePage is not null && Model.Id == homePage.Id ? "home" : null,
+            isHomePage ? "home" : null,
             pageBodyClass,
         }.Where(c => !string.IsNullOrWhiteSpace(c)));
 
@@ -190,7 +194,11 @@
        compiled sheet points that background at ../../images/themes/varmelast-logo.svg,
        which this project does not ship - an empty anchor would render no logo at all - and
        the <img> carries alt text a decorative background cannot. *@
-    <header class="header">
+    @* The live site's home page carries the INVERSE header - class="header header--inverse" - and every
+   other page plain "header". Checked against the live site on 2026-12-01: the home page is inverse,
+   /lastfordeling/varmeplaner is not. The compiled stylesheet carries both variants; the inverse one
+   paints the nav links and the burger white and the bar dark. *@
+    <header class="@(isHomePage ? "header header--inverse" : "header")">
         <button type="button" class="header__burger js-burger" aria-label="Mobile Open Menu"
                 aria-expanded="false" aria-controls="varmelast-nav"></button>
         <button type="button" class="header__x js-x" aria-label="Mobile Close Menu"

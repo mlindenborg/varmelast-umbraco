@@ -443,6 +443,22 @@
 html:not(.js) .header__nav {
     display: block;
 }
+
+/* The compiled sheet hides the home page's header logo and nav items at opacity 0, and only reveals
+   them when Foundation's onImagesLoaded adds "images-loaded" to the body - the live site's entrance
+   animation, and the same shape this project declines to port for the hero and the split text box:
+   content hidden until JavaScript runs. Here it was worse than gratuitous. Below 768px the burger
+   opens the dark overlay and .header--is-active .header__nav{display:block} shows the list, but
+   every li inside it is still opacity 0 - so the menu opened onto an empty dark panel, which is what
+   "the burger menu is not working" was.
+
+   The animation itself is left alone: body.home.images-loaded carries a higher specificity, so it
+   still runs when the script does fire. This rule only guarantees the header is visible when it does
+   not. */
+body.home .header__logo,
+body.home .header__nav li {
+    opacity: 1;
+}
 /* The source's breakpoint() row margins (.cell:nth-child(n) & { margin-bottom: 30px }) are also not
    repeated here: the grid's gap already supplies them, so re-adding them would double the row
    spacing. The source needed them because Foundation's grid has no row gap. */
