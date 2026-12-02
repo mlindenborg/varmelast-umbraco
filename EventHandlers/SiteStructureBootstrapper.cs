@@ -451,12 +451,78 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // is a straight port of umbraco-template's partial with the dictionary lookups replaced by the
     // same defaults written as literals, because this project seeds no dictionary.
     //
+    // A TAB, not another field group on the Site Settings tab: this is a different concern with its
+    // own on/off switch and its own colours and copy, and an editor should find it without scrolling
+    // past the nav links and the footer menu. Same two-part shape as the Meta Data tab - a
+    // PropertyGroupType.Tab plus one Group nested inside it, because Umbraco encodes that nesting as
+    // the compound alias "{tabAlias}/{groupAlias}" rather than a parent field on the model.
+    //
     // Every field falls back to a known-good default in the view, so a fresh install with an
     // untouched tab still renders a working banner. That is why cookieBannerDisabled is inverted: an
     // unset Yes/No reads back false, so naming it "cookieBannerEnabled" would ship the banner OFF on
     // every fresh install.
     private async Task EnsureCookieBannerTabAsync(Guid userKey)
     {
+        IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+        if (siteRootType is null)
+        {
+            return;
+        }
+
+        const string tabAlias = "cookieBanner";
+        const string groupAlias = "cookieBanner/cookieBanner";
+
+        List<PropertyGroup> groups = siteRootType.PropertyGroups.ToList();
+        bool changed = false;
+
+        // An earlier pass put the fields in a bare Group carrying the tab's alias. Renaming it into
+        // the tab keeps every field: Umbraco stores property VALUES against the property type's own id
+        // rather than its alias, so a rename carries them across. Done before the tab is added, so
+        // the two never share an alias.
+        PropertyGroup? flatGroup = groups.FirstOrDefault(g => g.Alias == tabAlias && g.Type == PropertyGroupType.Group);
+        if (flatGroup is not null)
+        {
+            flatGroup.Alias = groupAlias;
+            changed = true;
+        }
+
+        if (!groups.Any(g => g.Alias == tabAlias && g.Type == PropertyGroupType.Tab))
+        {
+            groups.Add(new PropertyGroup(isPublishing: false)
+            {
+                Name = "Cookie Banner",
+                Alias = tabAlias,
+                Type = PropertyGroupType.Tab,
+            });
+            changed = true;
+        }
+
+        if (!groups.Any(g => g.Alias == groupAlias))
+        {
+            groups.Add(new PropertyGroup(isPublishing: false)
+            {
+                Name = "Cookie Banner",
+                Alias = groupAlias,
+                Type = PropertyGroupType.Group,
+            });
+            changed = true;
+        }
+
+        if (changed)
+        {
+            // Assigned back through the setter, not mutated in place - an in-place Add silently fails
+            // to persist when the type started with no groups, and surfaces later as "No PropertyType
+            // exists with the supplied alias" at runtime.
+            siteRootType.PropertyGroups = new PropertyGroupCollection(groups);
+
+            Attempt<ContentTypeOperationStatus> tabAttempt = await _contentTypeService.UpdateAsync(siteRootType, userKey);
+            if (!tabAttempt.Success)
+            {
+                _logger.LogWarning("Failed to add the Cookie Banner tab to {Alias}: {Status}", SiteRootAlias, tabAttempt.Result);
+                return;
+            }
+        }
+
         IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
             _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
         IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
@@ -510,15 +576,15 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         {
             // Re-resolved for every property: the helper saves the type each time, so a copy held from
             // the previous iteration predates that save.
-            IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
-            if (siteRootType is null)
+            IContentType? typeToHeal = _contentTypeService.Get(SiteRootAlias);
+            if (typeToHeal is null)
             {
                 return;
             }
 
             await ContentTypeEnsure.EnsureContentTypePropertyAsync(
-                _contentTypeService, _shortStringHelper, _logger, siteRootType,
-                "cookieBanner", alias, name, type, userKey,
+                _contentTypeService, _shortStringHelper, _logger, typeToHeal,
+                groupAlias, alias, name, type, userKey,
                 groupName: "Cookie Banner", createGroupIfMissing: true);
         }
     }
