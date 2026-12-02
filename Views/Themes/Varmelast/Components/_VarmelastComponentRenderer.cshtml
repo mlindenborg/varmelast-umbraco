@@ -16,6 +16,9 @@
         { "varmelastArticleFactBoxComponent", "Components/_VarmelastArticleFactBox" },
         { "varmelastTextBlockComponent", "Components/_VarmelastTextBlock" },
         { "varmelastDayaheadPlanComponent", "Components/_VarmelastDayaheadPlan" },
+        // The heat-data app (VU-59). Its partial emits the <app-root> mount plus the bundle, not
+        // theme markup - the component carries no properties, so there is nothing else to render.
+        { "varmelastHeatDataComponent", "Components/_VarmelastHeatData" },
     };
 }
 @foreach (IPublishedContent component in Model)

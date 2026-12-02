@@ -50,6 +50,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     private const string ArticleMainPickerName = "Article Main Components Picker";
     private const string ArticleSidebarPickerName = "Article Sidebar Components Picker";
 
+    // The heat-data component (VU-59): a mount point for the Angular heat-data app, which brings
+    // its own bundle and reads everything it displays from an API. It carries no page properties
+    // for that reason - it exists to be placeable, not to hold data.
+    private const string HeatDataComponentAlias = "varmelastHeatDataComponent";
+
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
     private const string NotFoundPageAlias = "notFoundPage";
@@ -206,6 +211,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
           // the section must be allowed into them by the ComponentAliases loop further down.
           await EnsureDayaheadPlanComponentTypeAsync(userKey);
 
+        // Heat data (VU-59). After the folders exist above, same reason: it must be allowed into
+        // them, and the page picker it registers into has to exist first.
+        await EnsureHeatDataComponentTypeAsync(userKey);
+
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
         int? notFoundTemplateId = await EnsureNotFoundPageTypeAsync(userKey);
@@ -338,6 +347,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             // footer's links (Cookies, Kontakt on the live site) are not the site navigation, and
             // an editor should be able to change one without changing the other.
             ("footerMenu", "Footer Menu", urlPicker),
+            // The heat-data app's mount point (VU-59). Where the app calls for its data, and which
+            // site's data it asks for. Both are settings so VU-64 can re-point apiHost at Umbraco
+            // without a code change; until then they carry the live values, which is why shipping
+            // this story changes nothing visually.
+            ("heatDataApiHost", "Heat Data API Host", textstring),
+            ("heatDataApiContextSite", "Heat Data API Context Site", textstring),
         };
 
         foreach ((string alias, string name, IDataType? type) in properties)
@@ -934,6 +949,48 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
 
         return created;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Heat Data (VU-59)
+    // ---------------------------------------------------------------------------------------------
+
+    // The heat-data app's mount point. It carries NO properties, and that is deliberate rather than
+    // unfinished: everything the app displays comes from an API, so the component type exists to be
+    // placeable, not to hold data. A property here would be a second place to look for a setting the
+    // app never reads.
+    //
+    // Registered into the Page Components Picker only - the heat map belongs on a general page
+    // (the home page on the live site), not in an article's two regions, so it gets neither of
+    // those.
+    private async Task EnsureHeatDataComponentTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataComponentAlias);
+        if (existing is null)
+        {
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = HeatDataComponentAlias,
+                    Name = "Heat Data (Varmelast)",
+                    Icon = "icon-thermometer",
+                    AllowedAsRoot = false,
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return;
+            }
+
+            _logger.LogInformation("Created the {Alias} content type.", HeatDataComponentAlias);
+        }
+
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataComponentAlias, PageComponentsFolderAlias, userKey);
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataComponentAlias, GlobalComponentsFolderAlias, userKey);
+        await EnsureComponentPickableInAsync(existing, "Page Components Picker", userKey);
     }
 
     // ---------------------------------------------------------------------------------------------
