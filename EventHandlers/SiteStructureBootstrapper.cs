@@ -67,6 +67,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // the heat map, as a child of the heat data settings container above.
     private const string HeatDataPlantAlias = "varmelastHeatDataPlant";
 
+    // The heat-data legend's value mappings (VU-62): one node per sensor key, as a child of the heat
+    // data settings container above.
+    private const string HeatDataValueMappingAlias = "varmelastHeatDataValueMapping";
+
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
     private const string NotFoundPageAlias = "notFoundPage";
@@ -236,6 +240,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // be placed is a type the plants cannot be created as.
         await EnsureHeatDataPlantTypeAsync(userKey);
 
+        // The legend's value-mapping type (VU-62), beside the same container.
+        await EnsureHeatDataValueMappingTypeAsync(userKey);
+
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
         int? notFoundTemplateId = await EnsureNotFoundPageTypeAsync(userKey);
@@ -288,6 +295,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // the nodes above, plus one of its own: the container sits under siteRoot, so a call before
         // EnsureSiteContentNodesAsync would find no parent to hang the plants from.
         await EnsureHeatDataPlantsAsync(userKey);
+
+        // The legend's 16 value mappings (VU-62), under the same container, and after the plants
+        // that create it: the container node is created by the call above, so this one can simply
+        // find it.
+        await EnsureHeatDataValueMappingsAsync(userKey);
 
         _logger.LogInformation(
             "SiteStructure: homePage, {HomeTemplate} template, both component folders, 4 component pickers and {Components} component type(s) ensured.",
@@ -1250,6 +1262,176 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         if (seeded > 0)
         {
             _logger.LogInformation("Seeded {Seeded} heat map object(s) under the heat data settings container.", seeded);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Heat data legend value mappings (VU-62)
+    // ---------------------------------------------------------------------------------------------
+
+    // The type a single legend entry is: a sensor key with the label, units, sort order and chart
+    // colours the chart and its legend render. A child of the settings container, exactly as a map
+    // object is.
+    //
+    // Deliberately invariant, as the map objects are: a mapping is configuration, not content, and
+    // is the same in both languages.
+    private async Task EnsureHeatDataValueMappingTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataValueMappingAlias);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? integer = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Integer", "Umbraco.Integer");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        if (textstring is null || integer is null || trueFalse is null)
+        {
+            _logger.LogWarning("Could not resolve every data type the legend's value mappings need - skipping {Alias}.", HeatDataValueMappingAlias);
+            return;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+
+        // key is the join to the live data[] values (BE-VL-AFFALD-EF, DAP-VEKS-FORBRUG-EFF, TOTAL),
+        // so it is mandatory and its description says what breaks if it is changed: the live values
+        // stop matching and the chart silently drops the series.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "key")
+            {
+                Name = "Key",
+                Mandatory = true,
+                Description = "The sensor key from the live data feed. Changing it stops this mapping matching its live values.",
+            });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "units") { Name = "Units" });
+
+        // An integer, because the live API emits a number and the chart sorts on it. The live values
+        // repeat - three entries share 0 and two share 2 - and that is the live order, so nothing
+        // here normalises it.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, integer, "sortOrder") { Name = "Sort order" });
+
+        // Plain text boxes, not colour pickers: the live values are rgba() strings and hex strings
+        // side by side, and a picker would reformat one of the two.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "backgroundColor") { Name = "Background colour" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "borderColor") { Name = "Border colour" });
+
+        // What the chart draws and what its legend lists.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "showOnGraph") { Name = "Show on graph" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "showOnGraphLegend") { Name = "Show on graph legend" });
+
+        // Carried from the Sitecore template, and NOT emitted by the endpoint. It is absent from the
+        // live API's response, so seeding it from the live data would be inventing a value, and the
+        // story is explicit that exposing it is out of scope: the app has never seen it, and adding
+        // it to the payload changes a shape the app depends on. Whether it is dead or used by
+        // something outside this app is a question for whoever owns the Sitecore side.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "addToProductionSummary")
+            {
+                Name = "Add to production summary",
+                Description = "Migrated from Sitecore. Not used by the heat-data app and not part of the API response.",
+            });
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = HeatDataValueMappingAlias,
+                Name = "Heat Data Value Mapping (Varmelast)",
+                Icon = "icon-chart",
+                AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+            },
+            userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the {Alias} content type.", HeatDataValueMappingAlias);
+        }
+
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataValueMappingAlias, HeatDataSettingsAlias, userKey);
+    }
+
+    // The legend's 16 value mappings, as children of the heat data settings container.
+    //
+    // The container is only FOUND here, never created: EnsureHeatDataPlantsAsync runs immediately
+    // before this and creates it, so a missing container means that step was skipped on purpose (no
+    // siteRoot, no resolved data types) and creating a second one here would be the wrong response.
+    private async Task EnsureHeatDataValueMappingsAsync(Guid userKey)
+    {
+        IContentType? settingsType = _contentTypeService.Get(HeatDataSettingsAlias);
+        IContentType? mappingType = _contentTypeService.Get(HeatDataValueMappingAlias);
+        if (settingsType is null || mappingType is null)
+        {
+            return;
+        }
+
+        IContent? siteRoot = _contentService.GetRootContent().FirstOrDefault();
+        if (siteRoot is null)
+        {
+            _logger.LogWarning("No siteRoot node to hang the heat data settings from - skipping the legend's value mappings.");
+            return;
+        }
+
+        // Same read as the endpoint's and the plants' guard, for the same reason: the guard and the
+        // writer have to agree on what already exists.
+        IContent? settings = _contentService.GetPagedOfType(settingsType.Id, 0, 10, out _, null!, null)
+            .FirstOrDefault(c => c.ParentId == siteRoot.Id && !c.Trashed);
+
+        if (settings is null)
+        {
+            _logger.LogWarning("No heat data settings container to hang the legend's value mappings from - skipping them.");
+            return;
+        }
+
+        List<IContent> mappings = _contentService.GetPagedOfType(mappingType.Id, 0, 500, out _, null!, null)
+            .Where(c => c.ParentId == settings.Id && !c.Trashed)
+            .ToList();
+
+        // Keyed on key, as the map objects are. A re-run finds every mapping and writes nothing.
+        int seeded = 0;
+
+        foreach (HeatDataValueMapping mapping in HeatDataValueMappingSeed.Mappings)
+        {
+            if (mappings.Any(c => string.Equals(c.GetValue<string>("key"), mapping.Key, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            IContent node = _contentService.Create(mapping.Title, settings.Id, HeatDataValueMappingAlias);
+
+            node.SetValue("key", mapping.Key);
+            node.SetValue("title", mapping.Title);
+            node.SetValue("units", mapping.Units);
+            node.SetValue("sortOrder", mapping.SortOrder);
+            node.SetValue("backgroundColor", mapping.BackgroundColor);
+            node.SetValue("borderColor", mapping.BorderColor);
+            node.SetValue("showOnGraph", mapping.ShowOnGraph);
+            node.SetValue("showOnGraphLegend", mapping.ShowOnGraphLegend);
+
+            _contentService.Save(node);
+            await ContentTypeEnsure.PublishAsync(node, _contentPublishingService, _logger);
+
+            mappings.Add(node);
+            seeded++;
+        }
+
+        if (seeded > 0)
+        {
+            _logger.LogInformation("Seeded {Seeded} legend value mapping(s) under the heat data settings container.", seeded);
         }
     }
 
