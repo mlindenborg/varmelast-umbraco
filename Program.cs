@@ -1,4 +1,5 @@
 using Varmelast.Umbraco.Routing;
+using Varmelast.Umbraco.Services;
 
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,12 @@ builder.CreateUmbracoBuilder()
     .AddWebsite()
     .AddComposers()
     .Build();
+
+// The heat-data API's HTTP client and its upstream (VU-60). Typed clients are not used here: the
+// upstream's base URL is a content setting rather than a fixed address, so the address has to be
+// applied per call, which a typed client's BaseAddress would have baked in at startup.
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<HeatDataUpstream>();
 
 // Registered after AddWebsite() (not before) so this expander's prepend runs last - Umbraco's own
 // RazorViewEngineOptions configuration also prepends a "/Views/{0}.cshtml" convention path, and
