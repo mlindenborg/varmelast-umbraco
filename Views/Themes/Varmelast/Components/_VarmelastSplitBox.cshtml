@@ -24,7 +24,7 @@
 @if (children.Count > 0)
 {
     <section class="varmelast-split-box@(addBottomPadding ? " varmelast-split-box--padding-bottom" : null)">
-        <div class="varmelast-split-box__inner">
+        <div class="varmelast-split-box__inner wow" data-wow-offset="200">
             @foreach (IPublishedContent child in children)
             {
                 @await Html.PartialAsync("Components/_VarmelastSplitBoxItem", child)

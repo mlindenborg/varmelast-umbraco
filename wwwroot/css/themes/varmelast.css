@@ -72,6 +72,57 @@
 }
 
 
+/* ---------------------------------------------------------------- wow reveal
+   Source: the compiled stylesheet's `.wow` rule and its `custom-N` keyframes, which is what
+   WOW.js + motion-ui produce when the source declares them in _key-figures.scss,
+   _split-box.scss and _split-text-box.scss. Ported rather than approximated.
+
+   What it is: WOW.js hides every .wow element until it is scrolled into view, then plays
+   `custom-9` - a 750ms drop of 10% combined with a fade in. The library is already bundled
+   and already initialised in assets/js/themes/app.js (`new WOW({mobile:false}).init()`), so
+   only the CSS and the class on the markup are missing.
+
+   THE ONE DELIBERATE DIFFERENCE FROM THE LIVE SHEET: the live rule hides unconditionally
+   (`.wow{...visibility:hidden}`), which is the failure mode this project declines to port for
+   the hero and the split text box - a JS failure leaves the content invisible with nothing in
+   the console. Here the hiding is scoped to `html.js`, the class the deferred nav script sets
+   before first paint, so without JavaScript every .wow element is simply visible.
+
+   Deliberately not ported: the live sheet's `.split-box .wow.animated{opacity:0}` and its IE
+   high-contrast fallback, which force content back to visible when animations are disabled.
+   They exist only to undo the unconditional hiding, which the scoping above already avoids.
+   WOW.js itself also sets `mobile:false`, so on a phone the animation never runs - and the
+   scoping keeps those users looking at content rather than a hole.
+
+   The equalizer is NOT ported: this theme lays the cards out in a CSS grid, which stretches
+   them to the row height on its own, so the live markup's `data-equalizer` / `data-equalizer-watch`
+   pair would only put an inline `height` on each item and fight the grid. */
+
+html.js .wow {
+  animation-name: vl-wow-reveal;
+  animation-duration: 750ms;
+  animation-fill-mode: forwards;
+  animation-delay: 0.1s;
+  visibility: hidden;
+}
+
+@keyframes vl-wow-reveal {
+  from {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+/* The live site's offsets, kept as data on the markup rather than re-derived: the split box and
+   split text box reveal as one section at 200px, the key figures cards reveal one by one at
+   500px. WOW.js reads data-wow-offset itself, so no CSS is needed for the value - the comment
+   is here so the two numbers in the views below are not magic. */
+
 /* ---------------------------------------------------------------- hero
    Source: components/_hero.scss. Foundation's responsive-embed(widescreen)
    becomes aspect-ratio, and its breakpoint() mixin becomes plain media queries

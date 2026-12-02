@@ -38,7 +38,7 @@
 @if (imageUrl is not null || !string.IsNullOrWhiteSpace(heading) || readMore is not null)
 {
     <section class="varmelast-split-text-box@(bottomPaddingClass)@(sideClass)">
-        <div class="varmelast-split-text-box__inner">
+        <div class="varmelast-split-text-box__inner wow" data-wow-offset="200">
             @if (imageUrl is not null)
             {
                 @* The URL goes into a custom property rather than an inline background-image, so the
