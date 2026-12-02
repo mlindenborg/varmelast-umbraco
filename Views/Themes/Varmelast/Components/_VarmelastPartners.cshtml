@@ -25,7 +25,7 @@
     }
     @if (partners.Any())
     {
-        <div class="varmelast-partners__items">
+        <div class="varmelast-partners__items" data-equalizer data-equalize-on="small">
             @foreach (IPublishedContent partner in partners)
             {
                 string? partnerName = partner.Value<string>("partnerName");
@@ -47,7 +47,7 @@
                 int? logoWidth = logo?.Value<int?>("umbracoWidth");
                 int? logoHeight = logo?.Value<int?>("umbracoHeight");
 
-                <div class="varmelast-partners__item">
+                <div class="varmelast-partners__item" data-equalizer-watch>
                     @* The design wraps each tile's logo in a link to the partner's own site. The live
                        markup carries rel="noopener noreferrer" alongside target="_blank", which keeps
                        the opener reference closed as well as blocking the referrer. *@

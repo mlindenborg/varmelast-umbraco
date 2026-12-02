@@ -38,16 +38,17 @@
 @if (imageUrl is not null || !string.IsNullOrWhiteSpace(heading) || readMore is not null)
 {
     <section class="varmelast-split-text-box@(bottomPaddingClass)@(sideClass)">
-        <div class="varmelast-split-text-box__inner wow" data-wow-offset="200">
+        <div class="varmelast-split-text-box__inner wow" data-wow-offset="200"
+             data-equalizer data-equalize-by-row="true" data-equalize-on="medium">
             @if (imageUrl is not null)
             {
                 @* The URL goes into a custom property rather than an inline background-image, so the
                    small-breakpoint rule can switch the background off without !important. *@
-                <div class="varmelast-split-text-box__image" style="--vl-stb-image: url('@imageUrl')">
+                <div class="varmelast-split-text-box__image" data-equalizer-watch style="--vl-stb-image: url('@imageUrl')">
                     <img src="@imageUrl" width="@imageWidth" height="@imageHeight" alt=""/>
                 </div>
             }
-            <div class="varmelast-split-text-box__text">
+            <div class="varmelast-split-text-box__text" data-equalizer-watch>
                 @if (!string.IsNullOrWhiteSpace(label))
                 {
                     <small>@label</small>
