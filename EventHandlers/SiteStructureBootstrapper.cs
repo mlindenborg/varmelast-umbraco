@@ -71,6 +71,14 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // data settings container above.
     private const string HeatDataValueMappingAlias = "varmelastHeatDataValueMapping";
 
+    // The heat-data dictionary (VU-63): one node holding every string the app displays, as a child
+    // of the heat data settings container above.
+    private const string HeatDataDictionaryAlias = "varmelastHeatDataDictionary";
+
+    // The element type a single legend.plantTitle entry is - the one field in the dictionary that is
+    // a list of objects rather than a flat string.
+    private const string HeatDataPlantTitleAlias = "varmelastHeatDataPlantTitle";
+
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
     private const string NotFoundPageAlias = "notFoundPage";
@@ -125,6 +133,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         "varmelastDayaheadPlanComponent",
         "varmelastDayaheadPlanItem",
         "varmelastDayaheadPlanLegendItem",
+
+        // The heat-data dictionary (VU-63): every string the app displays. Culture-variant because it
+        // is text an editor will translate, and the dev install already carries both languages.
+        HeatDataDictionaryAlias,
     };
 
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
@@ -243,6 +255,9 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // The legend's value-mapping type (VU-62), beside the same container.
         await EnsureHeatDataValueMappingTypeAsync(userKey);
 
+        // The dictionary type (VU-63), and the element type its one list field is made of.
+        await EnsureHeatDataDictionaryTypeAsync(userKey);
+
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
         int? notFoundTemplateId = await EnsureNotFoundPageTypeAsync(userKey);
@@ -300,6 +315,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // that create it: the container node is created by the call above, so this one can simply
         // find it.
         await EnsureHeatDataValueMappingsAsync(userKey);
+
+        // The dictionary itself (VU-63), and last of the three: it needs the container, and its own
+        // type to exist first.
+        await EnsureHeatDataDictionaryNodeAsync(userKey);
 
         _logger.LogInformation(
             "SiteStructure: homePage, {HomeTemplate} template, both component folders, 4 component pickers and {Components} component type(s) ensured.",
@@ -1433,6 +1452,343 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         {
             _logger.LogInformation("Seeded {Seeded} legend value mapping(s) under the heat data settings container.", seeded);
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Heat data dictionary (VU-63)
+    // ---------------------------------------------------------------------------------------------
+
+    // The element type a single legend.plantTitle entry is: a title, a background and the flag that
+    // says whether it renders as one of the small map pins or one of the three full-size legend
+    // entries. An ELEMENT type, because these entries only exist inside the dictionary's list.
+    private async Task<IContentType?> EnsureHeatDataPlantTitleElementTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataPlantTitleAlias);
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        if (textstring is null || trueFalse is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Truefalse data types - skipping {Alias}.", HeatDataPlantTitleAlias);
+            return null;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title" });
+
+        // Text, not a colour picker: the live values are colour NAMES for the three full-size entries
+        // and HEX for the seven small ones, and a picker would reformat one of the two forms the map
+        // reads.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "background") { Name = "Background" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "isSmall") { Name = "Small (map only)" });
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = HeatDataPlantTitleAlias,
+                Name = "Heat Data Plant Title (Varmelast)",
+                Icon = "icon-flag",
+                IsElement = true,
+                AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+            },
+            userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the {Alias} element type.", HeatDataPlantTitleAlias);
+        }
+
+        return created;
+    }
+
+    // The dictionary itself: one node holding all 25 strings the app displays, tabbed exactly as the
+    // live response groups them, plus the one list field.
+    //
+    // Culture-variant, unlike the map objects and the legend's value mappings: those are map geometry
+    // and configuration, identical in both languages, while this is text an editor will translate.
+    private async Task EnsureHeatDataDictionaryTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataDictionaryAlias);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        if (textstring is null || richText is null)
+        {
+            _logger.LogWarning("Could not resolve the Textstring/Rich Text data types - skipping {Alias}.", HeatDataDictionaryAlias);
+            return;
+        }
+
+        // Created before the dictionary type, because the block-list property's configuration names
+        // the element type it may hold.
+        IContentType? plantTitleType = await EnsureHeatDataPlantTitleElementTypeAsync(userKey);
+        if (plantTitleType is null)
+        {
+            _logger.LogWarning("No heat data plant title element type - skipping {Alias}.", HeatDataDictionaryAlias);
+            return;
+        }
+
+        IDataType? plantTitleList = await ContentTypeEnsure.EnsureBlockListDataTypeAsync(
+            _dataTypeService,
+            _propertyEditors,
+            _configurationEditorJsonSerializer,
+            _logger,
+            "Heat Data Plant Titles",
+            userKey,
+            plantTitleType.Key);
+        if (plantTitleList is null)
+        {
+            _logger.LogWarning("Could not resolve the block list data type - skipping {Alias}.", HeatDataDictionaryAlias);
+            return;
+        }
+
+        // One tab per group in the live response, so an editor sees the structure the API emits.
+        // (alias, name, rich text) in the live response's own order within each group.
+        (string Alias, string Name, bool Rich)[] header =
+        {
+            ("headerView", "View", false),
+            ("headerMapView", "Map view", false),
+            ("headerHistoricalDataView", "Historical data view", false),
+            ("headerInfo", "Info", false),
+            ("headerInfoText", "Info text", true),
+        };
+        (string Alias, string Name, bool Rich)[] mobileHeader =
+        {
+            ("mobileHeaderInfo", "Info", false),
+            ("mobileHeaderInfoText", "Info text", true),
+        };
+        (string Alias, string Name, bool Rich)[] legend =
+        {
+            ("legendLinesTitle", "Lines title", false),
+            ("legendInfoPanelLinkTitle", "Info panel link title", false),
+            ("legendInfoPanelTitle", "Info panel title", false),
+            ("legendInfoPanelText", "Info panel text", true),
+            ("legendInfoPanelShortText", "Info panel short text", false),
+            ("legendDataUpdatedPrefix", "Data updated prefix", false),
+            ("legendConsumption", "Consumption", false),
+        };
+        (string Alias, string Name, bool Rich)[] production =
+        {
+            ("productionTitle", "Title", false),
+            ("productionTotal", "Total", false),
+            ("productionExplanation", "Explanation", false),
+        };
+        (string Alias, string Name, bool Rich)[] localProduction =
+        {
+            ("localProductionTitle", "Title", false),
+        };
+        (string Alias, string Name, bool Rich)[] accumulator =
+        {
+            ("accumulatorTitle", "Title", false),
+            ("accumulatorIncreasing", "Increasing", true),
+            ("accumulatorDecreasing", "Decreasing", true),
+        };
+        (string Alias, string Name, bool Rich)[] datePicker =
+        {
+            ("datePickerTitle", "Title", false),
+            ("datePickerSelectDate", "Select date", false),
+            ("datePickerFrom", "From", false),
+            ("datePickerTo", "To", false),
+        };
+
+        var groups = new List<PropertyGroup>();
+        void AddTab(string name, (string Alias, string Name, bool Rich)[] properties)
+        {
+            var group = new PropertyGroup(isPublishing: true) { Name = name, Alias = name, Type = PropertyGroupType.Tab };
+            foreach ((string alias, string label, bool rich) in properties)
+            {
+                // Rich text for the five values that carry markup: the app renders them as markup,
+                // so they must be stored as markup and emitted verbatim.
+                group.PropertyTypes!.Add(
+                    new PropertyType(_shortStringHelper, rich ? richText : textstring, alias) { Name = label });
+            }
+
+            groups.Add(group);
+        }
+
+        AddTab("Header", header);
+        AddTab("Mobile header", mobileHeader);
+        AddTab("Legend", legend);
+        AddTab("Production", production);
+        AddTab("Local production", localProduction);
+        AddTab("Accumulator", accumulator);
+        AddTab("Date picker", datePicker);
+
+        // The one field that is not a flat string, and the reason a dictionary-item store would not
+        // do: this is a list of objects, and a Block List is the structure Umbraco already has for
+        // one - an editor can add, remove and reorder entries, which ten numeric-suffixed dictionary
+        // keys could not.
+        var legendTab = groups.First(g => g.Alias == "Legend");
+        legendTab.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, plantTitleList, "plantTitle")
+            {
+                Name = "Plant titles",
+                Description = "The map legend's entries. background is a colour name for the full-size entries and a hex for the small map-only ones.",
+            });
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = HeatDataDictionaryAlias,
+                Name = "Heat Data Dictionary (Varmelast)",
+                Icon = "icon-document",
+                AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(groups),
+            },
+            userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the {Alias} content type.", HeatDataDictionaryAlias);
+        }
+
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataDictionaryAlias, HeatDataSettingsAlias, userKey);
+    }
+
+    // The dictionary node, under the heat data settings container, seeded with every string for the
+    // da culture.
+    //
+    // One node, not one per string: the response is one JSON document and an editor thinks of it as
+    // one thing, so the node is created once with everything in it and is never touched again - a
+    // second run finds it and returns, because an editor's edits are the source of truth from then on.
+    private async Task EnsureHeatDataDictionaryNodeAsync(Guid userKey)
+    {
+        IContentType? dictionaryType = _contentTypeService.Get(HeatDataDictionaryAlias);
+        IContentType? settingsType = _contentTypeService.Get(HeatDataSettingsAlias);
+        IContentType? plantTitleType = _contentTypeService.Get(HeatDataPlantTitleAlias);
+        if (dictionaryType is null || settingsType is null || plantTitleType is null)
+        {
+            return;
+        }
+
+        IContent? siteRoot = _contentService.GetRootContent().FirstOrDefault();
+        if (siteRoot is null)
+        {
+            _logger.LogWarning("No siteRoot node to hang the heat data dictionary from - skipping it.");
+            return;
+        }
+
+        IContent? settings = _contentService.GetPagedOfType(settingsType.Id, 0, 10, out _, null!, null)
+            .FirstOrDefault(c => c.ParentId == siteRoot.Id && !c.Trashed);
+        if (settings is null)
+        {
+            _logger.LogWarning("No heat data settings container to hang the dictionary from - skipping it.");
+            return;
+        }
+
+        IContent? existing = _contentService.GetPagedOfType(dictionaryType.Id, 0, 10, out _, null!, null)
+            .FirstOrDefault(c => c.ParentId == settings.Id && !c.Trashed);
+        if (existing is not null)
+        {
+            // Already seeded (or already edited). Nothing to do, and nothing to rewrite: this is the
+            // one heat-data collection that is a single node rather than a list of them, so its
+            // idempotency is simply "exists".
+            return;
+        }
+
+        // da, explicitly: the type is culture-variant, and a SetValue without a culture throws
+        // "Variation <null>,<null> is not supported by the property type" - the same trap the
+        // navigation heal documents. The live site serves Danish, and an English translation of every
+        // string is a separate content task, not this story's.
+        const string culture = "da";
+
+        IContent node = _contentService.Create("Heat Data Dictionary", settings.Id, HeatDataDictionaryAlias);
+
+        // The name per culture, as well as the values. A culture-variant node's display name is a
+        // culture name, and Umbraco's own save sanitises the invariant one away - without this the
+        // save fails with "Cannot save content with an empty name", which is the one error message
+        // in this project that says nothing about cultures.
+        node.SetCultureName("Heat Data Dictionary", culture);
+
+        foreach (HeatDataDictionaryValue value in HeatDataDictionarySeed.Values)
+        {
+            node.SetValue(value.Alias, value.Value, culture);
+        }
+
+        node.SetValue("plantTitle", BuildPlantTitleValue(plantTitleType), culture);
+
+        _contentService.Save(node);
+
+        // Published per culture, not with an empty list: an empty culture list publishes zero
+        // cultures and still reports Success, which would leave a seeded dictionary that only
+        // exists as a draft.
+        var cultures = new List<CulturePublishScheduleModel> { new() { Culture = culture } };
+        Attempt<ContentPublishingResult, ContentPublishingOperationStatus> publishAttempt =
+            await _contentPublishingService.PublishAsync(node.Key, cultures, userKey);
+
+        if (publishAttempt.Success)
+        {
+            _logger.LogInformation(
+                "Seeded the heat data dictionary with {Values} value(s) and {PlantTitles} plant title(s) for the {Culture} culture.",
+                HeatDataDictionarySeed.Values.Length,
+                HeatDataDictionarySeed.PlantTitle.Length,
+                culture);
+        }
+        else
+        {
+            _logger.LogWarning("Failed to publish the heat data dictionary: {Status}", publishAttempt.Status);
+        }
+    }
+
+    // The block list's own editor value, built by hand: a layout entry per item, and each item's
+    // values under contentData against the element type's key. Built as JSON rather than through
+    // BlockListValue because its constructor takes published-content models, which do not exist for
+    // a node that has not been published yet.
+    private static string BuildPlantTitleValue(IContentType plantTitleType)
+    {
+        var layout = new List<Dictionary<string, object?>>();
+        var contentData = new List<Dictionary<string, object?>>();
+
+        foreach (HeatDataDictionaryPlantTitle entry in HeatDataDictionarySeed.PlantTitle)
+        {
+            Guid contentKey = Guid.NewGuid();
+
+            layout.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["contentKey"] = contentKey.ToString(),
+                ["settingsKey"] = null,
+            });
+
+            contentData.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["contentKey"] = contentKey.ToString(),
+                ["contentTypeKey"] = plantTitleType.Key.ToString(),
+                ["title"] = entry.Title,
+                ["background"] = entry.Background,
+                ["isSmall"] = entry.IsSmall,
+            });
+        }
+
+        return JsonSerializer.Serialize(new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["layout"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["Umbraco.BlockList"] = layout,
+            },
+            ["contentData"] = contentData,
+            ["settingsData"] = Array.Empty<object>(),
+        });
     }
 
     // ---------------------------------------------------------------------------------------------

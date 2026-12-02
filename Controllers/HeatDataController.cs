@@ -83,13 +83,16 @@ public class HeatDataController : ControllerBase
     [HttpGet("/api/v1/heatdata/dictionary")]
     public async Task<IActionResult> GetDictionary(string? contextSite, CancellationToken cancellationToken)
     {
-        (string baseUrl, _) = GetSettings();
-        JsonElement? upstream = await _upstream.GetAsync(baseUrl, "api/v1/heatdata/dictionary", Query(contextSite), cancellationToken);
+        // Editor-owned from Umbraco (VU-63), so there is nothing to ask the upstream for: every
+        // string the app displays comes out of the dictionary node, and a change there shows in the
+        // app on the next request without a redeploy.
+        //
+        // The groups and keys are written out rather than reflected off the content type on purpose:
+        // the app reads them by name, so the response's shape is this method's contract, and being
+        // explicit about it is what keeps a new property from adding a key the app does not expect.
+        Dictionary<string, object?>? dictionary = BuildDictionary();
 
-        // VU-63 replaces the upstream's dictionary with translations from Umbraco. Until it lands
-        // the upstream still owns every string, so this is a pass-through - and the shape it
-        // returns is the shape that story has to reproduce.
-        return Ok(upstream is null ? EmptyDictionary() : upstream.Value.Clone());
+        return Ok(dictionary ?? EmptyDictionary());
     }
 
     // GET /api/v1/heatdata/historical?from&to&intervalMinutes&contextSite
@@ -203,6 +206,143 @@ public class HeatDataController : ControllerBase
 
     // ---- plumbing -------------------------------------------------------------
 
+    // The dictionary as the app reads it: seven groups, each with its own fixed set of keys, built
+    // from the dictionary node. Returns null when there is no node, which the caller turns into the
+    // empty-but-valid body above.
+    private Dictionary<string, object?>? BuildDictionary()
+    {
+        IContent? node = HeatDataDictionaryNode();
+        if (node is null)
+        {
+            return null;
+        }
+
+        // da, explicitly. The dictionary is the one culture-variant heat-data collection, and a read
+        // without a culture is a read of whatever culture the request happens to be in: the live site
+        // serves Danish, and an English translation of every string is a separate content task.
+        string culture = DictionaryCulture;
+
+        return new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["header"] = Group(node, culture, ("view", "headerView"), ("mapView", "headerMapView"), ("historicalDataView", "headerHistoricalDataView"), ("info", "headerInfo"), ("infoText", "headerInfoText")),
+            ["mobileHeader"] = Group(node, culture, ("info", "mobileHeaderInfo"), ("infoText", "mobileHeaderInfoText")),
+            ["legend"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["plantTitle"] = PlantTitles(node),
+                ["linesTitle"] = Text(node, "legendLinesTitle", culture),
+                ["infoPanelLinkTitle"] = Text(node, "legendInfoPanelLinkTitle", culture),
+                ["infoPanelTitle"] = Text(node, "legendInfoPanelTitle", culture),
+                ["infoPanelText"] = Text(node, "legendInfoPanelText", culture),
+                ["infoPanelShortText"] = Text(node, "legendInfoPanelShortText", culture),
+                ["dataUpdatedPrefix"] = Text(node, "legendDataUpdatedPrefix", culture),
+                ["consumption"] = Text(node, "legendConsumption", culture),
+            },
+            ["production"] = Group(node, culture, ("title", "productionTitle"), ("total", "productionTotal"), ("explanation", "productionExplanation")),
+            ["localProduction"] = Group(node, culture, ("title", "localProductionTitle")),
+            ["accumulator"] = Group(node, culture, ("title", "accumulatorTitle"), ("increasing", "accumulatorIncreasing"), ("decreasing", "accumulatorDecreasing")),
+            ["datePicker"] = Group(node, culture, ("title", "datePickerTitle"), ("selectDate", "datePickerSelectDate"), ("from", "datePickerFrom"), ("to", "datePickerTo")),
+        };
+    }
+
+    // One group of the response: the keys the app reads by that name, each read off the node by its
+    // property alias. Written out as pairs rather than by reflection so a new property cannot become
+    // a new key the app has never heard of.
+    private static Dictionary<string, object?> Group(IContent node, string culture, params (string Key, string Alias)[] values)
+    {
+        var group = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach ((string key, string alias) in values)
+        {
+            group[key] = Text(node, alias, culture);
+        }
+
+        return group;
+    }
+
+    // The map legend's entries, as the app reads them: title, background and isSmall.
+    //
+    // Read from the block list's own stored JSON, and in LAYOUT order rather than contentData order:
+    // reordering the list in the backoffice rewrites the layout and leaves contentData alone, so
+    // reading contentData directly would silently ignore an editor's reorder. Both background forms
+    // survive - the colour names for the three full-size entries and the hex for the seven small
+    // map-only pins.
+    private static List<Dictionary<string, object?>> PlantTitles(IContent node)
+    {
+        var entries = new List<Dictionary<string, object?>>();
+        string? stored = node.GetValue<string>("plantTitle", DictionaryCulture);
+        if (string.IsNullOrWhiteSpace(stored))
+        {
+            return entries;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(stored);
+            JsonElement root = document.RootElement;
+
+            // contentKey -> entry, so the layout's order can drive what is emitted.
+            var byKey = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            if (root.TryGetProperty("contentData", out JsonElement contentData) && contentData.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement entry in contentData.EnumerateArray())
+                {
+                    if (entry.TryGetProperty("contentKey", out JsonElement contentKey) && contentKey.ValueKind == JsonValueKind.String)
+                    {
+                        byKey[contentKey.GetString() ?? string.Empty] = entry;
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("layout", out JsonElement layout)
+                && layout.ValueKind == JsonValueKind.Object
+                && layout.TryGetProperty("Umbraco.BlockList", out JsonElement blocks)
+                && blocks.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement block in blocks.EnumerateArray())
+                {
+                    if (!block.TryGetProperty("contentKey", out JsonElement key) || key.ValueKind != JsonValueKind.String)
+                    {
+                        continue;
+                    }
+
+                    if (!byKey.TryGetValue(key.GetString() ?? string.Empty, out JsonElement entry))
+                    {
+                        continue;
+                    }
+
+                    entries.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["title"] = JsonText(entry, "title"),
+                        ["background"] = JsonText(entry, "background"),
+                        ["isSmall"] = entry.TryGetProperty("isSmall", out JsonElement isSmall) && isSmall.ValueKind == JsonValueKind.True,
+                    });
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // A dictionary whose plant title list is not valid JSON renders as an empty list rather
+            // than a 500: the rest of the dictionary is still worth showing.
+        }
+
+        return entries;
+    }
+
+    // The dictionary node, if an editor (or the seed) has created one.
+    private IContent? HeatDataDictionaryNode()
+    {
+        IContentType? type = _contentTypeService.Get("varmelastHeatDataDictionary");
+        if (type is null)
+        {
+            return null;
+        }
+
+        return _contentService.GetPagedOfType(type.Id, 0, 10, out _, null!, null)
+            .FirstOrDefault(c => !c.Trashed);
+    }
+
+    // The culture the dictionary is served in.
+    private const string DictionaryCulture = "da";
+
     // Every text field the app reads, as a string rather than a null. Umbraco stores an empty textbox
     // value as null, and the live API emits an empty string for exactly those fields (borderColor
     // and type on 31 of 31 entries, text on the 10 objects with no panel) - so the endpoint emits ""
@@ -210,6 +350,13 @@ public class HeatDataController : ControllerBase
     // instead of handing the app a null to concatenate.
     private static string Text(IContent node, string alias) =>
         node.GetValue<string>(alias) ?? string.Empty;
+
+    // The culture-aware read, for the dictionary - the one culture-variant heat-data collection.
+    // The argument order is (alias, culture), which is the order Umbraco's own IContent extension
+    // takes, and the reason a null culture throws for a variant property rather than reading a
+    // default.
+    private static string Text(IContent node, string alias, string culture) =>
+        node.GetValue<string>(alias, culture) ?? string.Empty;
 
     // The link a map object carries, as the app reads it: three fields by name, read
     // unconditionally. map-plant.component.html evaluates plant.link.text for EVERY pin, including
