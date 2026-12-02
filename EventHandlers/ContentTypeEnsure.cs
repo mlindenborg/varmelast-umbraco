@@ -11,39 +11,20 @@ using Umbraco.Cms.Core.Services.OperationStatus;
 
 namespace Varmelast.Umbraco.EventHandlers;
 
-// The shared primitives behind every content bootstrapper's Ensure* family. These lived as
-// 5-7 byte-identical private copies per helper across the bootstrappers ("module owns its own
-// wiring" per-module copies) - and the drift that policy paid for is documented history: the
-// stale-AllowedTemplates save fixed in the salon copy but not the booking copy (PR #113), the
-// paging cap fixed in one availability engine but not its twin, and a CTA-picker heal that had
-// to be written against one copy at a time. The bodies here are exactly the (post-parity)
-// identical implementations; each bootstrapper keeps a thin private method delegating here so
-// its call sites - and its own field wiring - stay untouched.
+// The shared primitives behind SiteStructureBootstrapper's Ensure* family: content types,
+// data types, templates, properties, tabs and the named content nodes they create. One copy of
+// one rule, so a heal cannot be fixed in one call site and missed in another.
 //
-// Phase B merged the drifted copies too - each with an explicit, documented decision rather
-// than a silent pick: CreateContentTypeAsync gained the AI copy's adopt-a-peer-winner race
-// heal (unconditional - the losing path just aborted until next boot) plus an opt-in default
-// template (shop/ai), and an opt-in create hook (shop's canonical keys stay shop-owned).
-// EnsureTemplateAsync gained shop's template-rename heal as opt-in AND its missing
-// re-fetch-before-update fix (shop was the last copy without the PR #113 guard). The four
-// EnsureValueListDataTypeAsync copies collapsed into salon's name-first ordering plus shop's
-// US-19 editor-migration heal (unconditional) plus ai's config-drift heal (opt-in flag -
-// overwriting editor-edited dropdown items must stay a per-data-type choice). The
-// EnsureChild* family unified on salon's shape (alias match, template heal, siblings list
-// maintenance, parent.Id create) with shop's uSync-import stand-down as an injected
-// predicate. EnsureSimplePageAsync stayed take-creation-behavior-as-a-delegate because shop's
-// create genuinely differs (canonical keys + default template). Shop keeps its cache wrapper
-// around ResolveDataTypeAsync, now wrapping the shared implementation itself.
+// Ported from umbraco-template's shared library. Only what this repo's call sites actually use
+// is kept - the original's other callers (its "shop"/"ai"/"booking" bootstrappers) are not in
+// this repo, so their optional parameters, their create hooks and their two unused helpers were
+// cut here rather than carried. If a parameter or a helper is needed again, add it back with its
+// caller.
 public static class ContentTypeEnsure
 {
-    public static async Task<IContentType?> CreateContentTypeAsync(IContentTypeService contentTypeService, ILogger logger, ContentType contentType, Guid userKey, bool createDefaultTemplate = false, Func<Task<Attempt<ContentTypeOperationStatus>>>? createOverride = null)
+    public static async Task<IContentType?> CreateContentTypeAsync(IContentTypeService contentTypeService, ILogger logger, ContentType contentType, Guid userKey)
     {
-        // createOverride is how ShopContentTypeBootstrapper keeps stamping its canonical
-        // content-type keys (CanonicalContentTypeKeys) without this shared primitive growing a
-        // shop dependency; everyone else gets the plain CreateAsync.
-        Attempt<ContentTypeOperationStatus> createAttempt = createOverride is not null
-            ? await createOverride()
-            : await contentTypeService.CreateAsync(contentType, userKey);
+        Attempt<ContentTypeOperationStatus> createAttempt = await contentTypeService.CreateAsync(contentType, userKey);
         if (!createAttempt.Success)
         {
             // A web-farm peer can create the same alias between the caller's Get() and this
@@ -58,15 +39,6 @@ public static class ContentTypeEnsure
 
             logger.LogWarning("Failed to create {Alias} content type: {Status}", contentType.Alias, createAttempt.Result);
             return null;
-        }
-
-        if (createDefaultTemplate)
-        {
-            Attempt<Guid?, ContentTypeOperationStatus> templateAttempt = await contentTypeService.CreateTemplateAsync(contentType.Key, contentType.Name!, contentType.Alias, true, userKey);
-            if (!templateAttempt.Success)
-            {
-                logger.LogWarning("Failed to create template for {Alias} content type: {Status}", contentType.Alias, templateAttempt.Status);
-            }
         }
 
         return contentTypeService.Get(contentType.Alias) ?? contentType;
@@ -255,72 +227,13 @@ public static class ContentTypeEnsure
         }
     }
 
-    // Alias-matched singleton-child ensure - the merged shape of the shop/booking/salon
-    // EnsureChildAsync trio and salon's EnsureNamedChildAsync (which is why salon's booking
-    // flow, the shop's homePage sweep and the cafe booking pages all survive a duplicate
-    // re-run of the bootstrapper). Match by content-type alias, not name: several callers keep
-    // a live site's differently-NAMED instance of these singletons, and a name match would
-    // create a second one next to it.
-    //
-    // The template heal only fires when templateId is passed AND the existing node has none -
-    // "never restamp otherwise": on a multi-theme dev install an editor's own template choice
-    // is legitimate. Salon's comment, kept load-bearing for its callers: every
-    // GetPagedChildren feeding this must pass loadTemplates: true, or TemplateId is never
-    // populated, the "is null" test is true every boot, and each run silently reverts the
-    // editor's choice AND bumps UpdateDate (the sitemap's <lastmod>).
-    //
-    // standDownBeforeCreate is the shop's uSync-import guard injected as a predicate (keeping
-    // SeedImportState a shop-side concern): during a SampleContentImportBootstrapper run the
-    // snapshot-based sibling list can't see what the import is about to create, and both
-    // proceed to create the same slot - confirmed in the wild as two live, differently-keyed
-    // same-name children. Standing down is safe: the import's own copy lands moments later.
-    public static async Task<IContent?> EnsureChildByAliasAsync(IContentService contentService, IContentPublishingService contentPublishingService, ILogger logger, List<IContent> siblings, IContent parent, string alias, string name, int? templateId = null, Func<bool>? standDownBeforeCreate = null)
-    {
-        IContent? existing = siblings.FirstOrDefault(c => c.ContentType.Alias.Equals(alias, StringComparison.OrdinalIgnoreCase));
-        if (existing is not null)
-        {
-            if (templateId.HasValue && existing.TemplateId is null)
-            {
-                existing.TemplateId = templateId;
-                contentService.Save(existing);
-            }
-
-            await PublishIfNeededAsync(existing, contentPublishingService, logger);
-            return existing;
-        }
-
-        if (standDownBeforeCreate is not null && standDownBeforeCreate())
-        {
-            return null;
-        }
-
-        IContent created = contentService.Create(name, parent.Id, alias);
-        if (templateId.HasValue)
-        {
-            created.TemplateId = templateId;
-        }
-
-        contentService.Save(created);
-        await PublishIfNeededAsync(created, contentPublishingService, logger);
-        siblings.Add(created);
-        return created;
-    }
-
-    // Value list / dropdown data type - merged from four copies (see the class comment for the
-    // per-heal decisions). Name-first ordering: an already-created data type under this name is
-    // returned without requiring the editor to resolve at all (salon shipped that way;
-    // booking/shop's upfront check meant an unresolvable editor failed the whole call even with
-    // the existing data type sitting right there).
-    //
-    // healItemsInSync stays opt-in on purpose: it rewrites the data type's item list to code's
-    // (compare-before-write, so no timestamp churn / no clobber when nothing changed). That is
-    // exactly right for the AI FieldKinds dropdown, which must track the code, and exactly
-    // wrong as a default for editor-facing lists like "Shipping Countries" where an editor's own
-    // additions would vanish on the next boot.
-    public static async Task<IDataType?> EnsureValueListDataTypeAsync(IDataTypeService dataTypeService, PropertyEditorCollection propertyEditors, IConfigurationEditorJsonSerializer configurationEditorJsonSerializer, ILogger logger, string name, string editorAlias, IEnumerable<string> items, bool multiple, Guid userKey, bool healItemsInSync = false, IJsonSerializer? jsonSerializer = null)
+    // Value list / dropdown data type. Name-first ordering: an already-created data type under
+    // this name is returned without requiring the editor to resolve at all, so an unresolvable
+    // editor does not fail the whole call while the existing data type sits right there.
+    public static async Task<IDataType?> EnsureValueListDataTypeAsync(IDataTypeService dataTypeService, PropertyEditorCollection propertyEditors, IConfigurationEditorJsonSerializer configurationEditorJsonSerializer, ILogger logger, string name, string editorAlias, IEnumerable<string> items, bool multiple, Guid userKey)
     {
         IDataType? existing = await dataTypeService.GetAsync(name);
-        if (existing is not null && string.Equals(existing.EditorAlias, editorAlias, StringComparison.Ordinal) && !healItemsInSync)
+        if (existing is not null && string.Equals(existing.EditorAlias, editorAlias, StringComparison.Ordinal))
         {
             return existing;
         }
@@ -361,27 +274,6 @@ public static class ContentTypeEnsure
                     logger.LogWarning("Failed to migrate {Name} data type to {EditorAlias}: {Status}", name, editorAlias, healAttempt.Status);
                 }
                 return healAttempt.Success ? healAttempt.Result : existing;
-            }
-
-            if (healItemsInSync && jsonSerializer is not null)
-            {
-                // Heal: keep an already-created dropdown's item list in sync with code (e.g.
-                // "bodyParagraphs" -> "bodyContent") - otherwise an editor could never pick a
-                // kind added after the data type's first boot. Compare before writing:
-                // UpdateAsync on every boot churned the data type's timestamp for no reason and
-                // clobbered anything an editor had added to the list in the meantime.
-                if (string.Equals(jsonSerializer.Serialize(configurationData), jsonSerializer.Serialize(existing.ConfigurationData), StringComparison.Ordinal))
-                {
-                    return existing;
-                }
-
-                existing.ConfigurationData = configurationData;
-                Attempt<IDataType, DataTypeOperationStatus> configHealAttempt = await dataTypeService.UpdateAsync(existing, userKey);
-                if (!configHealAttempt.Success)
-                {
-                    logger.LogWarning("Failed to heal {Name} data type's configuration: {Status}", name, configHealAttempt.Status);
-                }
-                return configHealAttempt.Success ? configHealAttempt.Result : existing;
             }
 
             return existing;
@@ -500,39 +392,12 @@ public static class ContentTypeEnsure
     // across with it, while add-then-remove would silently throw them all away. Returns either
     // way - on success the property now exists under the new alias (nothing left to do), and on
     // failure adding it as a second, empty property would be worse than retrying next boot.
-    public static async Task EnsureContentTypePropertyAsync(IContentTypeService contentTypeService, IShortStringHelper shortStringHelper, ILogger logger, IContentType contentType, string groupAlias, string alias, string name, IDataType? dataType, Guid userKey, string? renameFrom = null, string? renameAliasFrom = null, string? groupName = null, bool createGroupIfMissing = false)
+    public static async Task EnsureContentTypePropertyAsync(IContentTypeService contentTypeService, IShortStringHelper shortStringHelper, ILogger logger, IContentType contentType, string groupAlias, string alias, string name, IDataType? dataType, Guid userKey, string? groupName = null, bool createGroupIfMissing = false)
     {
-        if (renameAliasFrom is not null
-            && contentType.PropertyTypes.All(p => p.Alias != alias)
-            && contentType.PropertyTypes.FirstOrDefault(p => p.Alias == renameAliasFrom) is { } toRename)
+        if (contentType.PropertyTypes.Any(p => p.Alias == alias))
         {
-            toRename.Alias = alias;
-            // Same rule the renameFrom path below applies: only restate the label when it still
-            // reads exactly as this code last set it, so an install where staff relabelled the
-            // property keeps their wording. The alias itself is code's to own; the label isn't.
-            if (renameFrom is null || toRename.Name == renameFrom)
-            {
-                toRename.Name = name;
-            }
-            Attempt<ContentTypeOperationStatus> aliasAttempt = await contentTypeService.UpdateAsync(contentType, userKey);
-            if (!aliasAttempt.Success)
-            {
-                logger.LogWarning("Failed to rename {OldAlias} to {Alias} on {ContentTypeAlias}: {Status}", renameAliasFrom, alias, contentType.Alias, aliasAttempt.Result);
-            }
-            return;
-        }
-
-        if (contentType.PropertyTypes.FirstOrDefault(p => p.Alias == alias) is { } existing)
-        {
-            if (renameFrom is not null && existing.Name == renameFrom)
-            {
-                existing.Name = name;
-                Attempt<ContentTypeOperationStatus> renameAttempt = await contentTypeService.UpdateAsync(contentType, userKey);
-                if (!renameAttempt.Success)
-                {
-                    logger.LogWarning("Failed to relabel {Alias} on {ContentTypeAlias}: {Status}", alias, contentType.Alias, renameAttempt.Result);
-                }
-            }
+            // Already there. Nothing is rewritten: a property an editor has relabelled or
+            // retyped keeps their choice.
             return;
         }
 
@@ -564,27 +429,5 @@ public static class ContentTypeEnsure
         {
             logger.LogWarning("Failed to add {Alias} property to {ContentTypeAlias}: {Status}", alias, contentType.Alias, updateAttempt.Result);
         }
-    }
-
-    // Get-or-create a bare page type (no properties, not allowed as root). The create step is
-    // injected because it is NOT the same everywhere: shop creates with canonical keys and its
-    // own default template, the rest go through the plain shared create.
-    public static async Task<IContentType?> EnsureSimplePageAsync(IContentTypeService contentTypeService, IShortStringHelper shortStringHelper, string alias, string name, string icon, Guid userKey, Func<ContentType, Guid, Task<IContentType?>> createContentType)
-    {
-        IContentType? existing = contentTypeService.Get(alias);
-        if (existing is not null)
-        {
-            return existing;
-        }
-
-        var contentType = new ContentType(shortStringHelper, -1)
-        {
-            Alias = alias,
-            Name = name,
-            Icon = icon,
-            AllowedAsRoot = false,
-        };
-
-        return await createContentType(contentType, userKey);
     }
 }

@@ -60,14 +60,6 @@ public static class SitecoreMediaRedirect
             // else Sitecore attached, hash above all, is dropped: Umbraco signs its own images, and
             // forwarding an unknown parameter into its image processor is how a request becomes a 500.
             //
-            // The target is the media item's own src - the /media/<short-id>/<name>.<ext> Umbraco
-            // wrote when the file was uploaded, which is the same base the callouts and the header
-            // image already serve their crops from. Resolved that way rather than through
-            // IPublishedContent.Url() because this middleware runs before UseUmbraco(), where no
-            // UmbracoContext exists yet and Url() throws "Wasn't able to get an UmbracoContext".
-            // Umbraco's own image sizing. w and h are Sitecore's parameters for the same idea, so they
-            // are translated rather than dropped - a 770x309 link keeps meaning 770x309.
-            //
             // The target is built through the media item's own crop URL rather than by appending
             // ?width=&height= to the raw src: Umbraco signs its media URLs, and an unsigned
             // ?width=&height= is answered with a 400 rather than a resized image. GetCropUrl
