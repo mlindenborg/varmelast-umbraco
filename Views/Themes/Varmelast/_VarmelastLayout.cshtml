@@ -357,6 +357,11 @@
         </div>
     </footer>
 
+    @* The cookie/GDPR banner (VU-66). Renders nothing at all when the tab's "Disable the cookie
+       banner" is checked, so it costs a partial call and nothing else. Placed after the footer, as on
+       the live page, so its own script lands after the markup it measures. *@
+    @await Html.PartialAsync("Components/_ConsentBanner", siteRoot)
+
     @* The theme's own burger-menu script (VU-35), unchanged. It is deferred, so it runs after the
        document is parsed either way; it is listed first only to keep the app script last, which is
        where the live page puts it. *@

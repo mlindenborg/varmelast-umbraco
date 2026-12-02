@@ -200,6 +200,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         IContentType? siteRootType = await EnsureSiteRootTypeAsync(userKey);
         await EnsureSiteSettingsTabAsync(userKey);
 
+            // The cookie/GDPR banner's own tab (VU-66). Separate from Site Settings rather than
+            // appended to it: it is a different concern with its own on/off switch and its own
+            // colour and copy fields, and an editor should be able to find it without scrolling past
+            // the nav links and the footer menu.
+            await EnsureCookieBannerTabAsync(userKey);
+
         // The two component folder types, before any component type is allowed into them.
         await EnsureComponentsFolderTypeAsync(
             PageComponentsFolderAlias, "Components", "Components belonging to a single page.", userKey);
@@ -437,6 +443,149 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 _contentTypeService, _shortStringHelper, _logger, siteRootType,
                 "siteSettings", alias, name, type, userKey,
                 groupName: "Site Settings", createGroupIfMissing: true);
+        }
+    }
+
+    // The cookie/GDPR banner (VU-66). Vendors Silktide Consent Manager (MIT) rather than
+    // hand-rolling an accept/reject state machine - see Views/Components/_ConsentBanner.cshtml, which
+    // is a straight port of umbraco-template's partial with the dictionary lookups replaced by the
+    // same defaults written as literals, because this project seeds no dictionary.
+    //
+    // A TAB, not another field group on the Site Settings tab: this is a different concern with its
+    // own on/off switch and its own colours and copy, and an editor should find it without scrolling
+    // past the nav links and the footer menu. Same two-part shape as the Meta Data tab - a
+    // PropertyGroupType.Tab plus one Group nested inside it, because Umbraco encodes that nesting as
+    // the compound alias "{tabAlias}/{groupAlias}" rather than a parent field on the model.
+    //
+    // Every field falls back to a known-good default in the view, so a fresh install with an
+    // untouched tab still renders a working banner. That is why cookieBannerDisabled is inverted: an
+    // unset Yes/No reads back false, so naming it "cookieBannerEnabled" would ship the banner OFF on
+    // every fresh install.
+    private async Task EnsureCookieBannerTabAsync(Guid userKey)
+    {
+        IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+        if (siteRootType is null)
+        {
+            return;
+        }
+
+        const string tabAlias = "cookieBanner";
+        const string groupAlias = "cookieBanner/cookieBanner";
+
+        List<PropertyGroup> groups = siteRootType.PropertyGroups.ToList();
+        bool changed = false;
+
+        // An earlier pass put the fields in a bare Group carrying the tab's alias. Renaming it into
+        // the tab keeps every field: Umbraco stores property VALUES against the property type's own id
+        // rather than its alias, so a rename carries them across. Done before the tab is added, so
+        // the two never share an alias.
+        PropertyGroup? flatGroup = groups.FirstOrDefault(g => g.Alias == tabAlias && g.Type == PropertyGroupType.Group);
+        if (flatGroup is not null)
+        {
+            flatGroup.Alias = groupAlias;
+            changed = true;
+        }
+
+        if (!groups.Any(g => g.Alias == tabAlias && g.Type == PropertyGroupType.Tab))
+        {
+            groups.Add(new PropertyGroup(isPublishing: false)
+            {
+                Name = "Cookie Banner",
+                Alias = tabAlias,
+                Type = PropertyGroupType.Tab,
+            });
+            changed = true;
+        }
+
+        if (!groups.Any(g => g.Alias == groupAlias))
+        {
+            groups.Add(new PropertyGroup(isPublishing: false)
+            {
+                Name = "Cookie Banner",
+                Alias = groupAlias,
+                Type = PropertyGroupType.Group,
+            });
+            changed = true;
+        }
+
+        if (changed)
+        {
+            // Assigned back through the setter, not mutated in place - an in-place Add silently fails
+            // to persist when the type started with no groups, and surfaces later as "No PropertyType
+            // exists with the supplied alias" at runtime.
+            siteRootType.PropertyGroups = new PropertyGroupCollection(groups);
+
+            Attempt<ContentTypeOperationStatus> tabAttempt = await _contentTypeService.UpdateAsync(siteRootType, userKey);
+            if (!tabAttempt.Success)
+            {
+                _logger.LogWarning("Failed to add the Cookie Banner tab to {Alias}: {Status}", SiteRootAlias, tabAttempt.Result);
+                return;
+            }
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        (string Alias, string Name, IDataType? Type)[] properties =
+        {
+            // Deliberately inverted - see above.
+            ("cookieBannerDisabled", "Disable the cookie banner", trueFalse),
+
+            // Textstring, not a dropdown: Umbraco's flexible dropdown stores a JSON array string and
+            // reading it back needs value-list parsing for no benefit here - four fixed values an
+            // editor types verbatim, validated against an allowlist in the view.
+            ("cookieBannerPosition", "Banner position", textstring),
+            ("cookieBannerIconPosition", "Reopen icon position", textstring),
+
+            // Hex colours written straight into an inline style block; validated in the view.
+            ("cookieBannerPrimaryColor", "Primary colour (hex)", textstring),
+            ("cookieBannerBackgroundColor", "Background colour (hex)", textstring),
+            ("cookieBannerTextColor", "Text colour (hex)", textstring),
+            ("cookieBannerIconColor", "Icon colour (hex)", textstring),
+            ("cookieBannerIconBackgroundColor", "Icon background colour (hex)", textstring),
+
+            // Banner body copy.
+            ("cookieBannerDescription", "Banner text", textarea),
+
+            // The two fixed categories' labels and descriptions.
+            ("cookieBannerNecessaryLabel", "Necessary label", textstring),
+            ("cookieBannerNecessaryDescription", "Necessary description", textarea),
+            ("cookieBannerAnalyticsLabel", "Analytics label", textstring),
+            ("cookieBannerAnalyticsDescription", "Analytics description", textarea),
+
+            // The prompt's buttons, each with an optional aria-label override.
+            ("cookieBannerAcceptAllButtonText", "Accept all button", textstring),
+            ("cookieBannerAcceptAllButtonAccessibleLabel", "Accept all aria-label", textstring),
+            ("cookieBannerRejectButtonText", "Reject button", textstring),
+            ("cookieBannerRejectButtonAccessibleLabel", "Reject aria-label", textstring),
+            ("cookieBannerPreferencesButtonText", "Preferences button", textstring),
+            ("cookieBannerPreferencesButtonAccessibleLabel", "Preferences aria-label", textstring),
+
+            // The preferences modal.
+            ("cookieBannerPreferencesTitle", "Preferences title", textstring),
+            ("cookieBannerPreferencesDescription", "Preferences text", textarea),
+            ("cookieBannerSaveButtonText", "Save button", textstring),
+            ("cookieBannerSaveButtonAccessibleLabel", "Save aria-label", textstring),
+        };
+
+        foreach ((string alias, string name, IDataType? type) in properties)
+        {
+            // Re-resolved for every property: the helper saves the type each time, so a copy held from
+            // the previous iteration predates that save.
+            IContentType? typeToHeal = _contentTypeService.Get(SiteRootAlias);
+            if (typeToHeal is null)
+            {
+                return;
+            }
+
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, typeToHeal,
+                groupAlias, alias, name, type, userKey,
+                groupName: "Cookie Banner", createGroupIfMissing: true);
         }
     }
 

@@ -1,0 +1,167 @@
+@using System.Text.Json
+@using Umbraco.Cms.Core.Models.PublishedContent
+@using Umbraco.Extensions
+@* UmbracoViewPage rather than the template's UmbracoViewModel: that base class is not in this
+   Umbraco version, and UmbracoViewPage is what every other view in this repo inherits. *@
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // Theme-independent cookie/GDPR banner - vendors Silktide Consent Manager (MIT,
+    // wwwroot/assets/vendor/consent-manager/) rather than a hand-rolled accept/reject state machine.
+    //
+    // A port of umbraco-template's Views/Components/_ConsentBanner.cshtml. Two changes, both forced:
+    //
+    //   1. The model. There it is the shared themeSettings node's "Cookie Banner" tab; here it is
+    //      siteRoot, whose Cookie Banner tab carries the same fields.
+    //   2. The dictionary lookups. Umbraco.GetDictionaryValue is how the template resolves its
+    //      copy, and this project seeds no dictionary - so every one of them is the template's own
+    //      default written as a literal, reached only when the editor left the field blank. Same
+    //      defaults, same shape, no missing dependency.
+    //
+    // Null renders sensible built-in defaults (banner still works with zero backoffice configuration),
+    // non-null reads real settings - the template's contract, kept.
+    var settings = Model;
+    bool enabled = settings is null || !settings.Value<bool>("cookieBannerDisabled");
+
+    // Backoffice free-text fields validated against an allowlist/pattern before they reach the
+    // vendor script's config or an inline <style> block - an editor typo (e.g. a position with a
+    // space, or a color value that isn't a clean hex code) would otherwise throw inside Silktide's
+    // classList.add() with no surrounding try/catch (killing the whole banner for every visitor)
+    // or break out of the CSS declaration, rather than just falling back to a sane default.
+    var validPositions = new[] { "bottomRight", "bottomLeft", "bottomCenter", "center" };
+    string rawPosition = settings?.Value<string>("cookieBannerPosition") ?? "";
+    string position = validPositions.Contains(rawPosition) ? rawPosition : "bottomRight";
+
+    var validIconPositions = new[] { "bottomLeft", "bottomRight" };
+    string rawIconPosition = settings?.Value<string>("cookieBannerIconPosition") ?? "";
+    string iconPosition = validIconPositions.Contains(rawIconPosition) ? rawIconPosition : "bottomRight";
+
+    var hexColor = new System.Text.RegularExpressions.Regex("^#[0-9a-fA-F]{3,8}$");
+    string ValidHex(string? raw, string fallback) => raw is not null && hexColor.IsMatch(raw) ? raw : fallback;
+
+    // The template's dictionary defaults, written as the fallbacks its partial used to reach through
+    // Umbraco.GetDictionaryValue. Kept verbatim so an untouched install renders the template's copy.
+    const string DefaultDescription = "We use cookies to run essential site features and, with your permission, to understand how visitors use the site so we can improve it.";
+    const string DefaultNecessaryLabel = "Necessary";
+    const string DefaultNecessaryDescription = "Required for the site to function - can't be turned off.";
+    const string DefaultAnalyticsLabel = "Analytics";
+    const string DefaultAnalyticsDescription = "Helps us understand how visitors use the site.";
+    const string DefaultAcceptAllButtonText = "Accept all";
+    const string DefaultRejectButtonText = "Reject non-essential";
+    const string DefaultPreferencesButtonText = "Preferences";
+    const string DefaultPreferencesTitle = "Customize your cookie preferences";
+    const string DefaultPreferencesDescription = "We respect your right to privacy. You can choose not to allow some types of cookies. Your cookie preferences will apply across our website.";
+    const string DefaultSaveButtonText = "Save and close";
+
+    // Umbraco.GetDictionaryValue returns the key itself when the entry is missing, which the template
+    // relied on to mean "unset". With literals the equivalent is blank-or-whitespace.
+    string Setting(string alias, string fallback)
+    {
+        string? value = settings?.Value<string>(alias);
+        return string.IsNullOrWhiteSpace(value) ? fallback : value;
+    }
+
+    string description = Setting("cookieBannerDescription", DefaultDescription);
+    string necessaryLabel = Setting("cookieBannerNecessaryLabel", DefaultNecessaryLabel);
+    string necessaryDescription = Setting("cookieBannerNecessaryDescription", DefaultNecessaryDescription);
+    string analyticsLabel = Setting("cookieBannerAnalyticsLabel", DefaultAnalyticsLabel);
+    string analyticsDescription = Setting("cookieBannerAnalyticsDescription", DefaultAnalyticsDescription);
+    string acceptAllButtonText = Setting("cookieBannerAcceptAllButtonText", DefaultAcceptAllButtonText);
+    string rejectButtonText = Setting("cookieBannerRejectButtonText", DefaultRejectButtonText);
+    string preferencesButtonText = Setting("cookieBannerPreferencesButtonText", DefaultPreferencesButtonText);
+    string preferencesTitle = Setting("cookieBannerPreferencesTitle", DefaultPreferencesTitle);
+    string preferencesDescription = Setting("cookieBannerPreferencesDescription", DefaultPreferencesDescription);
+    string saveButtonText = Setting("cookieBannerSaveButtonText", DefaultSaveButtonText);
+
+    // Blank accessible labels simply omit the aria-label attribute (the button's own text is the
+    // accessible name), which is exactly what the template's null-from-GetDictionaryValue produced.
+    string? OptionalSetting(string alias)
+    {
+        string? value = settings?.Value<string>(alias);
+        return string.IsNullOrWhiteSpace(value) ? null : value;
+    }
+
+    string? acceptAllButtonAccessibleLabel = OptionalSetting("cookieBannerAcceptAllButtonAccessibleLabel");
+    string? rejectButtonAccessibleLabel = OptionalSetting("cookieBannerRejectButtonAccessibleLabel");
+    string? preferencesButtonAccessibleLabel = OptionalSetting("cookieBannerPreferencesButtonAccessibleLabel");
+    string? saveButtonAccessibleLabel = OptionalSetting("cookieBannerSaveButtonAccessibleLabel");
+
+    // WCAG 1.4.3 guardrail: an editor's format-valid hex pair can still be unreadable (e.g. a
+    // pale text color on a pale background). Falls back to the known-good default pair rather than
+    // rendering a compliant-looking config that's actually unreadable.
+    static double RelativeLuminance(string hex)
+    {
+        int r = Convert.ToInt32(hex.Substring(1, 2), 16);
+        int g = Convert.ToInt32(hex.Substring(3, 2), 16);
+        int b = Convert.ToInt32(hex.Substring(5, 2), 16);
+        double Channel(int c)
+        {
+            double s = c / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(r) + 0.7152 * Channel(g) + 0.0722 * Channel(b);
+    }
+    static double ContrastRatio(string hexA, string hexB)
+    {
+        double lA = RelativeLuminance(hexA) + 0.05;
+        double lB = RelativeLuminance(hexB) + 0.05;
+        return lA > lB ? lA / lB : lB / lA;
+    }
+    // ValidHex's own regex allows 3- or 8-digit hex (shorthand / with alpha), but RelativeLuminance
+    // only understands the 7-character "#RRGGBB" shape - anything else falls back rather than
+    // throwing on Substring.
+    (string TextColor, string BackgroundColor) EnsureContrast(string text, string background, double minRatio, string fallbackText, string fallbackBackground)
+        => text.Length == 7 && background.Length == 7 && ContrastRatio(text, background) >= minRatio
+            ? (text, background)
+            : (fallbackText, fallbackBackground);
+
+    string primaryColor = ValidHex(settings?.Value<string>("cookieBannerPrimaryColor"), "#000000");
+    var (textColor, backgroundColor) = EnsureContrast(
+        ValidHex(settings?.Value<string>("cookieBannerTextColor"), "#1a1c1a"),
+        ValidHex(settings?.Value<string>("cookieBannerBackgroundColor"), "#ffffff"),
+        minRatio: 4.5, fallbackText: "#1a1c1a", fallbackBackground: "#ffffff");
+    var (iconColor, iconBackgroundColor) = EnsureContrast(
+        ValidHex(settings?.Value<string>("cookieBannerIconColor"), "#533BE2"),
+        ValidHex(settings?.Value<string>("cookieBannerIconBackgroundColor"), "#FFFFFF"),
+        minRatio: 3.0, fallbackText: "#533BE2", fallbackBackground: "#FFFFFF");
+}
+@if (enabled) {
+    // ponytail: two fixed categories (Necessary/Analytics) cover a typical small site's real need
+    // today - a full backoffice-editable category *list* is the template's US-4 (add/remove a third
+    // category), add it if a site owner actually needs that rather than building it speculatively
+    // now. Label/description text for these two is editable (on the tab); only the count is fixed.
+    var config = new
+    {
+        consentTypes = new object[]
+        {
+            new { id = "necessary", label = necessaryLabel, description = necessaryDescription, required = true, defaultValue = true },
+            new { id = "analytics", label = analyticsLabel, description = analyticsDescription, required = false, defaultValue = false },
+        },
+        prompt = new { position },
+        icon = new { position = iconPosition },
+        backdrop = new { show = true },
+        text = new
+        {
+            prompt = new
+            {
+                description = $"<p>{description}</p>",
+                acceptAllButtonText,
+                acceptAllButtonAccessibleLabel,
+                rejectNonEssentialButtonText = rejectButtonText,
+                rejectNonEssentialButtonAccessibleLabel = rejectButtonAccessibleLabel,
+                preferencesButtonText,
+                preferencesButtonAccessibleLabel,
+            },
+            preferences = new
+            {
+                title = preferencesTitle,
+                description = $"<p>{preferencesDescription}</p>",
+                saveButtonText,
+                saveButtonAccessibleLabel,
+            },
+        },
+    };
+    <link rel="stylesheet" href="~/assets/vendor/consent-manager/silktide-consent-manager.css"/>
+    <style>#stcm-wrapper{--primaryColor:@primaryColor;--backgroundColor:@backgroundColor;--textColor:@textColor;--iconColor:@iconColor;--iconBackgroundColor:@iconBackgroundColor;}</style>
+    <script src="~/assets/vendor/consent-manager/silktide-consent-manager.js"></script>
+    <script>window.silktideConsentManager.init(@Html.Raw(JsonSerializer.Serialize(config)));</script>
+}
