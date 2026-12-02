@@ -16,7 +16,8 @@ namespace Varmelast.Umbraco.Controllers;
 //
 //   /api/v1/heatdata                    live readings + map objects + legend
 //   /api/v1/heatdata/dictionary         every string the app displays
-//   /api/v1/heatdata/historical         the prognosis chart's series
+//   /api/v1/heatdata/historical         the historical chart's series
+//   /api/v1/heatdata/prognosis          the prognosis chart's series (the lasso API, VU-65)
 //   /api/v1/heatdata/revisionplan       the revision-plan calendar
 //
 // Each response mixes two kinds of data:
@@ -125,6 +126,36 @@ public class HeatDataController : ControllerBase
         };
 
         return Ok(body);
+    }
+
+    // GET /api/v1/heatdata/prognosis?startTime&endTime
+    //
+    // The prognosis chart's series. The app called this third party DIRECTLY from the browser
+    // until now, and the lasso API's CORS allow-list names only the two production origins
+    // (www.varmelast.dk and varmelast.dk) - so the call worked live and failed with a CORS error
+    // on every other origin, which is what VU-65 reported. Proxying it here makes the request
+    // same-origin, which a third party's allow-list cannot block, and takes the lasso host off
+    // the browser's critical path entirely.
+    //
+    // The parameter names are the app's, which are also the lasso API's - startTime and endTime -
+    // so they are passed through unchanged. The historical route above uses from/to because THAT
+    // endpoint's upstream does; this one must not be "tidied" to match it.
+    //
+    // It is keyed by its own constant rather than by the heat-data settings: the lasso API is a
+    // different upstream from the live-data one, it takes no API key, and an editor pointing the
+    // prognosis chart somewhere else is not a thing that should be possible.
+    [HttpGet("/api/v1/heatdata/prognosis")]
+    public async Task<IActionResult> GetPrognosis(string? startTime, string? endTime, CancellationToken cancellationToken)
+    {
+        var query = new List<string>();
+        if (!string.IsNullOrWhiteSpace(startTime)) query.Add("startTime=" + Uri.EscapeDataString(startTime));
+        if (!string.IsNullOrWhiteSpace(endTime)) query.Add("endTime=" + Uri.EscapeDataString(endTime));
+
+        // Pure pass-through: every field is the lasso API's, the same as revisionplan.
+        JsonElement? upstream = await _upstream.GetAsync(
+            LassoBaseUrl, new[] { "api/prognosis/overall" }, string.Join("&", query), cancellationToken);
+
+        return Ok(upstream is null ? new { } : upstream.Value.Clone());
     }
 
     // GET /api/v1/heatdata/revisionplan
@@ -342,6 +373,11 @@ public class HeatDataController : ControllerBase
     }
 
     // The culture the dictionary is served in.
+    // The prognosis chart's upstream (VU-65). A constant because nothing about it is configurable by
+    // design: it is a third party we do not control, an editor cannot re-point the chart, and a
+    // setting that pointed at the wrong host would silently empty the chart rather than fail.
+    private const string LassoBaseUrl = "https://app-lasso-api-prod-001.azurewebsites.net";
+
     private const string DictionaryCulture = "da";
 
     // Every text field the app reads, as a string rather than a null. Umbraco stores an empty textbox

@@ -16,6 +16,10 @@ namespace Varmelast.Umbraco.Services;
 // The API key never comes from code or from content. It is configuration (appsettings.Local.json,
 // git-ignored), which is where this project keeps its other secrets - AGENTS.md's rule, and the
 // reason a key written into a content property would be visible to every backoffice user.
+//
+// The key is optional, because this class serves two upstreams that differ only on that point: the
+// live-data API wants one, and the lasso prognosis API wants none. An upstream without a key is
+// therefore "configured" as soon as it has a base URL, and sends no Authorization header.
 public sealed class HeatDataUpstream
 {
     // Short, because this runs on a page request: a visitor waiting on the header's live-data
@@ -38,8 +42,7 @@ public sealed class HeatDataUpstream
         _apiKey = configuration["HeatData:ApiKey"] ?? string.Empty;
     }
 
-    public bool IsConfigured(string baseUrl) =>
-        !string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(_apiKey);
+    public bool IsConfigured(string baseUrl) => !string.IsNullOrWhiteSpace(baseUrl);
 
     // GET {baseUrl}/{first path that answers}?{query}, returning the parsed body or null on any failure.
     //
@@ -71,9 +74,13 @@ public sealed class HeatDataUpstream
             httpClient.BaseAddress = new Uri(baseUrl.TrimEnd('/') + '/');
             httpClient.Timeout = Timeout;
 
-            // The upstream accepts either a query parameter or this header; the header is the
-            // better of the two because a query string lands in access logs.
-            httpClient.DefaultRequestHeaders.Add("Authorization", "ApiKey " + _apiKey);
+            // The upstream that has a key accepts it either as a query parameter or as this header; the
+            // header is the better of the two because a query string lands in access logs. The lasso
+            // prognosis API takes no key at all, so the header is only sent when there is one.
+            if (!string.IsNullOrWhiteSpace(_apiKey))
+            {
+                httpClient.DefaultRequestHeaders.Add("Authorization", "ApiKey " + _apiKey);
+            }
 
             foreach (string upstreamPath in upstreamPaths)
             {
