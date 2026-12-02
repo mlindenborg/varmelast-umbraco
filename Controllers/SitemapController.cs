@@ -4,10 +4,12 @@ using Microsoft.AspNetCore.Mvc;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.PublishedCache;
+using Umbraco.Cms.Core.Services;
 using Umbraco.Cms.Core.Services.Navigation;
 using Umbraco.Cms.Core.Web;
 using Umbraco.Extensions;
 using Varmelast.Umbraco.Extensions;
+using Varmelast.Umbraco.Routing;
 
 namespace Varmelast.Umbraco.Controllers;
 
@@ -21,15 +23,18 @@ public class SitemapController : ControllerBase
     private readonly IUmbracoContextFactory _umbracoContextFactory;
     private readonly IPublishedContentCache _contentCache;
     private readonly IDocumentNavigationQueryService _navigationQueryService;
+    private readonly IVariationContextAccessor _variationContextAccessor;
 
     public SitemapController(
         IUmbracoContextFactory umbracoContextFactory,
         IPublishedContentCache contentCache,
-        IDocumentNavigationQueryService navigationQueryService)
+        IDocumentNavigationQueryService navigationQueryService,
+        IVariationContextAccessor variationContextAccessor)
     {
         _umbracoContextFactory = umbracoContextFactory;
         _contentCache = contentCache;
         _navigationQueryService = navigationQueryService;
+        _variationContextAccessor = variationContextAccessor;
     }
 
     [HttpGet]
@@ -39,6 +44,16 @@ public class SitemapController : ControllerBase
         // Umbraco's content-routed request pipeline (a plain attribute-routed controller), so one
         // is not already on the HttpContext the way it would be for a themed page view.
         using UmbracoContextReference _ = _umbracoContextFactory.EnsureUmbracoContext();
+
+        // The request's culture has to be given to the published content cache, because nothing in
+        // this pipeline has done it: LanguageContentFinder sets the culture on the ROUTED request's
+        // builder, which a crawler or a user hitting /sitemap.xml directly never gets. Without it
+        // the cache resolves in a culture-less context, and IPublishedContent.Children() - which is
+        // culture-aware - then returns only the INVARIANT nodes, so the home page and everything
+        // under it vanish and the sitemap comes back empty. Same cookie and same default as the
+        // content finder, so the sitemap always reflects the language the site is serving.
+        string culture = LanguageCookie.ToCulture(Request.Cookies[LanguageCookie.Name]).Name;
+        _variationContextAccessor.VariationContext = new VariationContext(culture, null);
 
         if (!_navigationQueryService.TryGetRootKeys(out var rootKeys))
         {
@@ -51,7 +66,7 @@ public class SitemapController : ControllerBase
         {
             if (_contentCache.GetById(rootKey) is { } root)
             {
-                CollectEntries(root, entries);
+                CollectEntries(root, entries, Request);
             }
         }
 
@@ -75,12 +90,19 @@ public class SitemapController : ControllerBase
     }
 
     // Allowlist, not denylist - the tree also holds nodes that are never a page in their own right
-    // (the pageComponentsFolder / globalComponentsFolder the bootstrapper seeds), and a sitemap is
-    // a deliberate "these are the pages worth a crawler's time" statement. TemplateId can't tell
-    // them apart either: the bootstrapper gives those types a real template too.
+    // (the pageComponentsFolder / globalComponentsFolder the bootstrapper seeds, and every
+    // varmelast*Component / *Item node an editor built), and a sitemap is a deliberate "these are
+    // the pages worth a crawler's time" statement. TemplateId can't tell them apart either: the
+    // bootstrapper gives the folder types a real template too.
+    //
+    // These three are the whole site: the home page, the section pages under it, and the article
+    // pages under those. Adding a new page type means adding it here - which is the point of an
+    // allowlist, so a new node type is never listed by accident.
     private static readonly HashSet<string> SitemapEligibleAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         "homePage",
+        "sectionPage",
+        "varmelastArticlePage",
     };
 
     // Traditional-hierarchy priority from tree depth rather than a hand-maintained list: home page
@@ -89,7 +111,7 @@ public class SitemapController : ControllerBase
     // own depth 1.
     private static double PriorityForDepth(int depth) => Math.Max(1.0 - (depth - 1) * 0.2, 0.2);
 
-    private static void CollectEntries(IPublishedContent node, List<(string Url, DateTime LastMod, double Priority)> entries)
+    private static void CollectEntries(IPublishedContent node, List<(string Url, DateTime LastMod, double Priority)> entries, Microsoft.AspNetCore.Http.HttpRequest request)
     {
         // A node an editor marked noindex - or that inherits one - is deliberately excluded rather
         // than listed and then ignored: listing it asks crawlers to fetch a page you told them not
@@ -99,12 +121,29 @@ public class SitemapController : ControllerBase
 
         if (SitemapEligibleAliases.Contains(node.ContentType.Alias) && node.IsVisible() && isIndexable)
         {
-            // UrlMode.Absolute, never a request-derived base concatenated onto node.Url(): node.Url()
-            // already returns an ABSOLUTE url once the content cache holds more than one site root,
-            // and concatenation produced "http://hosthttps://host/path".
-            var url = node.Url(mode: UrlMode.Absolute);
+            // node.Url() returns a RELATIVE path in this single-site, no-domain install, so
+            // ThemeChrome.CanonicalUrl does the scheme+host half - the same helper the layout's own
+            // canonical link uses. It prefers UmbracoApplicationUrl when one is configured, which is
+            // what the public host should be.
+            string? relative = node.Url();
 
-            if (!string.IsNullOrEmpty(url) && url != "#")
+            // The site's home page is the one node whose public URL is not the one node.Url()
+            // returns: LanguageContentFinder resolves "/" onto this node and 301s "/home" onto it,
+            // so "/" is the URL to give a crawler and "/home" would be an alias that redirects.
+            //
+            // Section pages are left as-is even though they 301 to their first child: that redirect
+            // is the section page template's choice, not a second address for the same node, and it
+            // can change under the sitemap without the sitemap knowing. A crawler follows it.
+            bool isHomePage = node.ContentType.Alias == "homePage"
+                && node.AncestorOrSelf("siteRoot") is { } siteRoot
+                && node.Parent()?.Id == siteRoot.Id;
+            string path = isHomePage ? "/" : relative;
+
+            string? url = string.IsNullOrWhiteSpace(path)
+                ? null
+                : Varmelast.Umbraco.Models.ThemeChrome.CanonicalUrl(request, path, Varmelast.Umbraco.Models.ThemeChrome.ApplicationUrl(request.HttpContext.RequestServices));
+
+            if (!string.IsNullOrEmpty(url))
             {
                 entries.Add((url, node.UpdateDate, PriorityForDepth(node.Level - 1)));
             }
@@ -112,7 +151,7 @@ public class SitemapController : ControllerBase
 
         foreach (var child in node.Children())
         {
-            CollectEntries(child, entries);
+            CollectEntries(child, entries, request);
         }
     }
 
