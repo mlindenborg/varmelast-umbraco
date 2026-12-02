@@ -99,7 +99,18 @@
 .wow {
   animation-name: vl-wow-reveal;
   animation-duration: 750ms;
-  animation-fill-mode: forwards;
+  /* both, not the live sheet's forwards. The live sheet pairs forwards with a 0.1s delay AND
+     `.split-box .wow.animated { opacity: 0 }` - because `forwards` fills only AFTER the animation,
+     so during that 100ms delay the element shows its un-animated style: full opacity, no offset.
+     The result is the element appearing fully formed for a tenth of a second and then jumping back
+     to invisible to animate in, which reads as a flicker. `both` fills backwards too, so the
+     element holds the first keyframe - opacity 0, offset 10% - for the whole delay. Same animation,
+     no flicker.
+     It is also safer than the live rule: `.animated` is added and removed by WOW.js, so it depends
+     on that library adding it and on `animationend` firing to take it away. `both` is a property of
+     the animation, and a `animation-name: none` - WOW's hidden state - turns the fill off with it,
+     so nothing can be stranded at opacity 0. */
+  animation-fill-mode: both;
   animation-delay: 0.1s;
 }
 

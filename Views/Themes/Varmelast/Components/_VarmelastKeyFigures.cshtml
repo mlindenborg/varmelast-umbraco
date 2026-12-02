@@ -32,11 +32,11 @@
     </div>
     @if (figures.Count > 0)
     {
-        <div class="varmelast-key-figures__inner">
+        <div class="varmelast-key-figures__inner" data-equalizer data-equalize-on="medium">
             <ul class="varmelast-key-figures__list">
                 @foreach (var figure in figures)
                 {
-                    <li class="wow" data-wow-offset="500">
+                    <li class="wow" data-wow-offset="500" data-equalizer-watch>
                         @* The source's __item-icon. Only emitted when an icon is set: the box is sized
                            by a percentage padding, so an empty one would leave a permanent gap. The live
                            site writes the raw media URL into an inline background-image, and that is
