@@ -200,6 +200,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         IContentType? siteRootType = await EnsureSiteRootTypeAsync(userKey);
         await EnsureSiteSettingsTabAsync(userKey);
 
+            // The cookie/GDPR banner's own tab (VU-66). Separate from Site Settings rather than
+            // appended to it: it is a different concern with its own on/off switch and its own
+            // colour and copy fields, and an editor should be able to find it without scrolling past
+            // the nav links and the footer menu.
+            await EnsureCookieBannerTabAsync(userKey);
+
         // The two component folder types, before any component type is allowed into them.
         await EnsureComponentsFolderTypeAsync(
             PageComponentsFolderAlias, "Components", "Components belonging to a single page.", userKey);
@@ -437,6 +443,83 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 _contentTypeService, _shortStringHelper, _logger, siteRootType,
                 "siteSettings", alias, name, type, userKey,
                 groupName: "Site Settings", createGroupIfMissing: true);
+        }
+    }
+
+    // The cookie/GDPR banner (VU-66). Vendors Silktide Consent Manager (MIT) rather than
+    // hand-rolling an accept/reject state machine - see Views/Components/_ConsentBanner.cshtml, which
+    // is a straight port of umbraco-template's partial with the dictionary lookups replaced by the
+    // same defaults written as literals, because this project seeds no dictionary.
+    //
+    // Every field falls back to a known-good default in the view, so a fresh install with an
+    // untouched tab still renders a working banner. That is why cookieBannerDisabled is inverted: an
+    // unset Yes/No reads back false, so naming it "cookieBannerEnabled" would ship the banner OFF on
+    // every fresh install.
+    private async Task EnsureCookieBannerTabAsync(Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        (string Alias, string Name, IDataType? Type)[] properties =
+        {
+            // Deliberately inverted - see above.
+            ("cookieBannerDisabled", "Disable the cookie banner", trueFalse),
+
+            // Textstring, not a dropdown: Umbraco's flexible dropdown stores a JSON array string and
+            // reading it back needs value-list parsing for no benefit here - four fixed values an
+            // editor types verbatim, validated against an allowlist in the view.
+            ("cookieBannerPosition", "Banner position", textstring),
+            ("cookieBannerIconPosition", "Reopen icon position", textstring),
+
+            // Hex colours written straight into an inline style block; validated in the view.
+            ("cookieBannerPrimaryColor", "Primary colour (hex)", textstring),
+            ("cookieBannerBackgroundColor", "Background colour (hex)", textstring),
+            ("cookieBannerTextColor", "Text colour (hex)", textstring),
+            ("cookieBannerIconColor", "Icon colour (hex)", textstring),
+            ("cookieBannerIconBackgroundColor", "Icon background colour (hex)", textstring),
+
+            // Banner body copy.
+            ("cookieBannerDescription", "Banner text", textarea),
+
+            // The two fixed categories' labels and descriptions.
+            ("cookieBannerNecessaryLabel", "Necessary label", textstring),
+            ("cookieBannerNecessaryDescription", "Necessary description", textarea),
+            ("cookieBannerAnalyticsLabel", "Analytics label", textstring),
+            ("cookieBannerAnalyticsDescription", "Analytics description", textarea),
+
+            // The prompt's buttons, each with an optional aria-label override.
+            ("cookieBannerAcceptAllButtonText", "Accept all button", textstring),
+            ("cookieBannerAcceptAllButtonAccessibleLabel", "Accept all aria-label", textstring),
+            ("cookieBannerRejectButtonText", "Reject button", textstring),
+            ("cookieBannerRejectButtonAccessibleLabel", "Reject aria-label", textstring),
+            ("cookieBannerPreferencesButtonText", "Preferences button", textstring),
+            ("cookieBannerPreferencesButtonAccessibleLabel", "Preferences aria-label", textstring),
+
+            // The preferences modal.
+            ("cookieBannerPreferencesTitle", "Preferences title", textstring),
+            ("cookieBannerPreferencesDescription", "Preferences text", textarea),
+            ("cookieBannerSaveButtonText", "Save button", textstring),
+            ("cookieBannerSaveButtonAccessibleLabel", "Save aria-label", textstring),
+        };
+
+        foreach ((string alias, string name, IDataType? type) in properties)
+        {
+            // Re-resolved for every property: the helper saves the type each time, so a copy held from
+            // the previous iteration predates that save.
+            IContentType? siteRootType = _contentTypeService.Get(SiteRootAlias);
+            if (siteRootType is null)
+            {
+                return;
+            }
+
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, siteRootType,
+                "cookieBanner", alias, name, type, userKey,
+                groupName: "Cookie Banner", createGroupIfMissing: true);
         }
     }
 
