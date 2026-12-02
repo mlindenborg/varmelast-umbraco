@@ -187,12 +187,12 @@ public class HeatDataController : ControllerBase
         {
             mappings.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
-                ["key"] = mapping.GetValue<string>("key"),
-                ["title"] = mapping.GetValue<string>("title"),
-                ["units"] = mapping.GetValue<string>("units"),
+                ["key"] = Text(mapping, "key"),
+                ["title"] = Text(mapping, "title"),
+                ["units"] = Text(mapping, "units"),
                 ["sortOrder"] = mapping.GetValue<int>("sortOrder"),
-                ["backgroundColor"] = mapping.GetValue<string>("backgroundColor"),
-                ["borderColor"] = mapping.GetValue<string>("borderColor"),
+                ["backgroundColor"] = Text(mapping, "backgroundColor"),
+                ["borderColor"] = Text(mapping, "borderColor"),
                 ["showOnGraph"] = mapping.GetValue<bool>("showOnGraph"),
                 ["showOnGraphLegend"] = mapping.GetValue<bool>("showOnGraphLegend"),
             });
