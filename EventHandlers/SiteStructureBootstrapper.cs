@@ -404,12 +404,20 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             // footer's links (Cookies, Kontakt on the live site) are not the site navigation, and
             // an editor should be able to change one without changing the other.
             ("footerMenu", "Footer Menu", urlPicker),
-            // The heat-data app's mount point (VU-59). Where the app calls for its data, and which
-            // site's data it asks for. Both are settings so VU-64 can re-point apiHost at Umbraco
-            // without a code change; until then they carry the live values, which is why shipping
-            // this story changes nothing visually.
+            // The heat-data app's mount point (VU-59). Where the app calls for its data, which site's
+            // data it asks for, and where the app itself is served from.
+            //
+            // heatDataApiHost is the UPSTREAM: the third-party API the server fetches live sensor
+            // readings from. It is not the app's apiHost, and the two must diverge from VU-64 on -
+            // the app's apiHost points at this site once the app's editor-owned data is served from
+            // here, while the upstream stays wherever the live data lives.
+            //
+            // heatDataAppHost is the app's apiHost (VU-64's flip). Empty means "the origin serving
+            // this page", which is what makes the app work on any host without a seeded value; the
+            // setting exists so the flip and its rollback are one field an editor can change.
             ("heatDataApiHost", "Heat Data API Host", textstring),
             ("heatDataApiContextSite", "Heat Data API Context Site", textstring),
+            ("heatDataAppHost", "Heat Data App Host", textstring),
         };
 
         foreach ((string alias, string name, IDataType? type) in properties)
@@ -1682,7 +1690,7 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             return;
         }
 
-        IContent? siteRoot = _contentService.GetRootContent().FirstOrDefault();
+        IContent? siteRoot = _contentService.GetRootContent().FirstOrDefault(c => c.ContentType.Alias == SiteRootAlias);
         if (siteRoot is null)
         {
             _logger.LogWarning("No siteRoot node to hang the heat data dictionary from - skipping it.");

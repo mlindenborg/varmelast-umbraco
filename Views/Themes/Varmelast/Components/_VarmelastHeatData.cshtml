@@ -10,22 +10,29 @@
     // are site-wide rather than per-placement: two copies of this component on one page would both
     // talk to the same heat data.
     //
+    // Two hosts, deliberately separated from VU-64 on: heatDataAppHost is where the APP calls for
+    // its data (this site, after the flip), and heatDataApiHost is where THIS SERVER fetches live
+    // sensor readings from (the upstream API). They were one setting while both pointed at the live
+    // site, which is why sharing it looked harmless - but pointing both at this site would have the
+    // controller fetching its own endpoint, and recursion is not a degraded response.
+    //
     // The app's own bundle brings its markup, styles and behaviour; it is not this theme's HTML.
     // What this view owns is the mount element and the two attributes the app reads in its
     // constructor - apiHost tells it where the API is, apiContextSite which site's data to ask for.
-    //
-    // apiHost still points at the LIVE site in this story: nothing here consumes Umbraco's own
-    // heat-data endpoints yet, so re-pointing it would break the app for no gain. VU-64 flips it,
-    // and because it is a setting rather than a constant, that is a one-field change.
     IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
 
-    // The live values as defaults, so a site whose settings predate this story (and a fresh install
-    // where an editor has not filled the tab in) still renders a working app rather than an empty
-    // mount with a blank apiHost - the app would silently fetch from a relative URL and fail.
-    string apiHost = siteRoot?.Value<string>("heatDataApiHost");
+    // The app's apiHost (VU-59 carried it at the live origin so the app kept working while the
+    // editor-owned half of its data was still being migrated; VU-64 is the flip). It is a setting,
+    // not a constant, so the flip and its rollback are one field an editor changes.
+    //
+    // Empty means the origin serving this page. That is the right default and not a shortcut: the
+    // app's bundle and the API are served by the same site, so the app should call the host that
+    // served it - and it makes the component work on every host without a seeded value. The setting
+    // exists to point the app somewhere else (a staged rollout, or the rollback to the live origin).
+    string? apiHost = siteRoot?.Value<string>("heatDataAppHost");
     if (string.IsNullOrWhiteSpace(apiHost))
     {
-        apiHost = "https://www.varmelast.dk";
+        apiHost = $"{Context.Request.Scheme}://{Context.Request.Host}";
     }
 
     string apiContextSite = siteRoot?.Value<string>("heatDataApiContextSite");
