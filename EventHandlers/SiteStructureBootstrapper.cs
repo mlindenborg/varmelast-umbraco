@@ -55,6 +55,13 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // for that reason - it exists to be placeable, not to hold data.
     private const string HeatDataComponentAlias = "varmelastHeatDataComponent";
 
+    // The heat-data settings container (VU-60). It holds no properties of its own in this story:
+    // the upstream base URL and context-site key already live on siteRoot's Site Settings tab
+    // (VU-59), because the component reads the same two values and a second copy would drift. What
+    // this type is for is the container VU-61 and VU-62 hang their map objects and value mappings
+    // off, so it has to exist and be allowed under siteRoot before those stories land.
+    private const string HeatDataSettingsAlias = "varmelastHeatDataSettings";
+
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
     private const string NotFoundPageAlias = "notFoundPage";
@@ -214,6 +221,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // Heat data (VU-59). After the folders exist above, same reason: it must be allowed into
         // them, and the page picker it registers into has to exist first.
         await EnsureHeatDataComponentTypeAsync(userKey);
+
+        // Heat data settings (VU-60). The container VU-61's map objects and VU-62's value mappings
+        // will hang off, so it is allowed as a child of siteRoot now rather than in those stories -
+        // a type that cannot be placed is a type nothing can hang from.
+        await EnsureHeatDataSettingsTypeAsync(userKey);
 
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
@@ -991,6 +1003,46 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataComponentAlias, PageComponentsFolderAlias, userKey);
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataComponentAlias, GlobalComponentsFolderAlias, userKey);
         await EnsureComponentPickableInAsync(existing, "Page Components Picker", userKey);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Heat Data settings (VU-60)
+    // ---------------------------------------------------------------------------------------------
+
+    // The container under siteRoot that will hold the heat-data settings. Property-free in this
+    // story on purpose: the two values the app needs are already on siteRoot's Site Settings tab
+    // (VU-59), so adding them here too would be a second place to look for the same setting. The
+    // point of the type right now is that it exists and can be placed - VU-61's map objects and
+    // VU-62's value mappings are children of it, and a container that cannot be created is a
+    // container those stories cannot build on.
+    private async Task EnsureHeatDataSettingsTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataSettingsAlias);
+        if (existing is null)
+        {
+            existing = await ContentTypeEnsure.CreateContentTypeAsync(
+                _contentTypeService,
+                _logger,
+                new ContentType(_shortStringHelper, -1)
+                {
+                    Alias = HeatDataSettingsAlias,
+                    Name = "Heat Data Settings (Varmelast)",
+                    Icon = "icon-settings",
+                    AllowedAsRoot = false,
+                },
+                userKey);
+
+            if (existing is null)
+            {
+                return;
+            }
+
+            _logger.LogInformation("Created the {Alias} content type.", HeatDataSettingsAlias);
+        }
+
+        // Allowed under siteRoot only - this is a site-wide settings container, not something that
+        // belongs on an arbitrary page.
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataSettingsAlias, SiteRootAlias, userKey);
     }
 
     // ---------------------------------------------------------------------------------------------
