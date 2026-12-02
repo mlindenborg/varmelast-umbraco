@@ -1,0 +1,68 @@
+@using Umbraco.Cms.Core.Models.PublishedContent
+@inherits Umbraco.Cms.Web.Common.Views.UmbracoViewPage<IPublishedContent>
+@{
+    // The heat-data app's mount point (VU-59): the Angular app that draws the live heat map, the
+    // production/local-production panels and the prognosis chart.
+    //
+    // This component deliberately carries no properties. Everything the app displays comes from an
+    // API, so an editor has nothing to fill in here - placing it is the whole interaction. The
+    // settings that decide WHERE it reads from live on siteRoot's Site Settings tab, because they
+    // are site-wide rather than per-placement: two copies of this component on one page would both
+    // talk to the same heat data.
+    //
+    // The app's own bundle brings its markup, styles and behaviour; it is not this theme's HTML.
+    // What this view owns is the mount element and the two attributes the app reads in its
+    // constructor - apiHost tells it where the API is, apiContextSite which site's data to ask for.
+    //
+    // apiHost still points at the LIVE site in this story: nothing here consumes Umbraco's own
+    // heat-data endpoints yet, so re-pointing it would break the app for no gain. VU-64 flips it,
+    // and because it is a setting rather than a constant, that is a one-field change.
+    IPublishedContent? siteRoot = Model.AncestorOrSelf("siteRoot");
+
+    // The live values as defaults, so a site whose settings predate this story (and a fresh install
+    // where an editor has not filled the tab in) still renders a working app rather than an empty
+    // mount with a blank apiHost - the app would silently fetch from a relative URL and fail.
+    string apiHost = siteRoot?.Value<string>("heatDataApiHost");
+    if (string.IsNullOrWhiteSpace(apiHost))
+    {
+        apiHost = "https://www.varmelast.dk";
+    }
+
+    string apiContextSite = siteRoot?.Value<string>("heatDataApiContextSite");
+    if (string.IsNullOrWhiteSpace(apiContextSite))
+    {
+        apiContextSite = "varmelast_dk";
+    }
+}
+
+@* The element the app boots into. Both attributes are read in AppComponent's constructor, before
+   anything is rendered, so a blank one is a silent failure rather than an error - hence the
+   defaults above. The live page carries no id on it; none is added, since nothing here needs to
+   address it and the app finds itself by selector. *@
+<app-root apiHost="@apiHost" apiContextSite="@apiContextSite"></app-root>
+
+@* The bundle, in the live page's own order and with its own hash-stamped filenames.
+
+   Angular's differential loading picks ONE of each pair at runtime (runtime-es2015 or runtime-es5,
+   then the matching polyfills and main), so both members of each pair are referenced and the
+   browser loads only one - that is why the live page names both, and why omitting the es5 fallbacks
+   would break older browsers rather than save a request.
+
+   Scripts are deferred: they run after the document is parsed, which is what lets them find the
+   mount element above. The stylesheet is a plain head-order link.
+
+   The filenames are content-hashed by the Angular build. That means a rebuilt bundle produces new
+   names and this view has to be updated with them - a shortcut, and the reason it is one is that a
+   wildcard or folder-wide include would break the differential-loading contract above.
+
+   shortcut: the bundle's filenames are pinned to this build; when the Angular app is rebuilt,
+   re-copy wwwroot/assets/varmelast-heat-data-ui/ from its dist output and update the six names
+   below. Upgrading to a deploy-time manifest is only worth it once this app is rebuilt regularly. *@
+<link rel="stylesheet" type="text/css" href="~/assets/varmelast-heat-data-ui/styles.b2613e403a917fcc3769.css"/>
+
+<script src="~/assets/varmelast-heat-data-ui/runtime-es2015.6461d53165d41cb592b4.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/runtime-es5.6461d53165d41cb592b4.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/polyfills-es5.177e85a9724683782539.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/polyfills-es2015.f332a089ad1600448873.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/main-es2015.5d9c59d508fda33d6f10.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/main-es5.5d9c59d508fda33d6f10.js" defer></script>
