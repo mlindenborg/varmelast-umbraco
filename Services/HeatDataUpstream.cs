@@ -41,9 +41,21 @@ public sealed class HeatDataUpstream
     public bool IsConfigured(string baseUrl) =>
         !string.IsNullOrWhiteSpace(baseUrl) && !string.IsNullOrWhiteSpace(_apiKey);
 
-    // GET {baseUrl}/api/v1/{route}?{query}, returning the parsed body or null on any failure.
-    // The route is already the UPSTREAM's path - the caller translates the app's paths to these.
-    public async Task<JsonElement?> GetAsync(string baseUrl, string upstreamPath, string? query, CancellationToken cancellationToken)
+    // GET {baseUrl}/{first path that answers}?{query}, returning the parsed body or null on any failure.
+    //
+    // The paths are tried in order, because the two things that can serve as "the upstream" name
+    // their routes differently:
+    //
+    //   - the heat-data API itself (Varmelast.HeatData.Api) uses api/v1/heatData,
+    //     api/v1/historicalHeatData, api/v1/revisionplan;
+    //   - the live site, which is what a dev install points at until the API's own address is
+    //     supplied, serves the APP's paths: api/v1/heatdata/historical,
+    //     api/v1/heatdata/revisionplan.
+    //
+    // shortcut: two route spellings per call, tried in order, because no one has given us the
+    // deployed API's base URL. Once the real upstream is configured (and this server's IP is
+    // whitelisted on it), the first spelling always answers and the second never runs.
+    public async Task<JsonElement?> GetAsync(string baseUrl, string[] upstreamPaths, string? query, CancellationToken cancellationToken)
     {
         if (!IsConfigured(baseUrl))
         {
@@ -63,29 +75,42 @@ public sealed class HeatDataUpstream
             // better of the two because a query string lands in access logs.
             httpClient.DefaultRequestHeaders.Add("Authorization", "ApiKey " + _apiKey);
 
-            string url = upstreamPath + (string.IsNullOrEmpty(query) ? string.Empty : "?" + query);
-            using HttpResponseMessage response = await httpClient.GetAsync(url, cancellationToken);
-
-            if (!response.IsSuccessStatusCode)
+            foreach (string upstreamPath in upstreamPaths)
             {
-                // 403 is the one worth naming explicitly: it almost always means the calling
-                // server's IP is not in the upstream's whitelist, which is an infrastructure fix
-                // on another system, not a code bug. Logging it as such saves the next person an
-                // hour of debugging a 403 that is not about the key.
-                _logger.LogWarning(
-                    "Heat-data upstream returned {Status} for {Path}. A 403 usually means this server's IP is not whitelisted on the upstream.",
-                    (int)response.StatusCode, upstreamPath);
-                return null;
+                string url = upstreamPath + (string.IsNullOrEmpty(query) ? string.Empty : "?" + query);
+                using HttpResponseMessage response = await httpClient.GetAsync(url, cancellationToken);
+
+                // 404 means "that is not this deployment's route for this" - so the next spelling
+                // is tried before giving up. Anything else non-success is a real answer about the
+                // upstream's state and stops the loop.
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound && upstreamPath != upstreamPaths[^1])
+                {
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    // 403 is the one worth naming explicitly: it almost always means the calling
+                    // server's IP is not in the upstream's whitelist, which is an infrastructure fix
+                    // on another system, not a code bug. Logging it as such saves the next person an
+                    // hour of debugging a 403 that is not about the key.
+                    _logger.LogWarning(
+                        "Heat-data upstream returned {Status} for {Path}. A 403 usually means this server's IP is not whitelisted on the upstream.",
+                        (int)response.StatusCode, upstreamPath);
+                    return null;
+                }
+
+                await using System.IO.Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+                return document.RootElement.Clone();
             }
 
-            await using System.IO.Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            return document.RootElement.Clone();
+            return null;
         }
         catch (Exception exception)
         {
             // TaskCanceledException from the timeout lands here too, so the log says which.
-            _logger.LogWarning(exception, "Heat-data upstream call to {Path} failed; serving a degraded body.", upstreamPath);
+            _logger.LogWarning(exception, "Heat-data upstream call to {Paths} failed; serving a degraded body.", string.Join(", ", upstreamPaths));
             return null;
         }
     }
