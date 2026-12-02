@@ -58,7 +58,7 @@ public class HeatDataController : ControllerBase
     public async Task<IActionResult> GetHeatData(string? contextSite, CancellationToken cancellationToken)
     {
         (string baseUrl, _) = GetSettings();
-        JsonElement? live = await _upstream.GetAsync(baseUrl, "api/v1/heatData", Query(contextSite), cancellationToken);
+        JsonElement? live = await _upstream.GetAsync(baseUrl, new[] { "api/v1/heatData" }, Query(contextSite), cancellationToken);
 
         // The live body carries objects[] and legend[] from the upstream, but those are exactly the
         // two fields that belong to us now. They are dropped and re-supplied from content, so the
@@ -110,8 +110,9 @@ public class HeatDataController : ControllerBase
         if (intervalMinutes.HasValue) query.Add("intervalMinutes=" + intervalMinutes.Value);
         if (!string.IsNullOrWhiteSpace(contextSite)) query.Add("contextSite=" + Uri.EscapeDataString(contextSite));
 
-        // The translated upstream route.
-        JsonElement? upstream = await _upstream.GetAsync(baseUrl, "api/v1/historicalHeatData", string.Join("&", query), cancellationToken);
+        // The translated upstream route, then the live origin's own spelling of it. See HeatDataUpstream.
+        JsonElement? upstream = await _upstream.GetAsync(
+            baseUrl, new[] { "api/v1/historicalHeatData", "api/v1/heatdata/historical" }, string.Join("&", query), cancellationToken);
 
         // legend[] is ours; from/times are the upstream's. Same split as the live endpoint.
         var body = new Dictionary<string, object?>(StringComparer.Ordinal)
@@ -134,7 +135,7 @@ public class HeatDataController : ControllerBase
     public async Task<IActionResult> GetRevisionPlan(CancellationToken cancellationToken)
     {
         (string baseUrl, _) = GetSettings();
-        JsonElement? upstream = await _upstream.GetAsync(baseUrl, "api/v1/revisionplan", query: null, cancellationToken);
+        JsonElement? upstream = await _upstream.GetAsync(baseUrl, new[] { "api/v1/revisionplan", "api/v1/heatdata/revisionplan" }, query: null, cancellationToken);
 
         return Ok(upstream is null ? Array.Empty<object>() : upstream.Value.Clone());
     }
@@ -495,11 +496,20 @@ public class HeatDataController : ControllerBase
         IContent? siteRoot = _contentService.GetRootContent()
             .FirstOrDefault(c => c.ContentType.Alias == "siteRoot");
 
-        string baseUrl = siteRoot?.GetValue<string>("heatDataApiHost") ?? string.Empty;
+        // Read with the culture named explicitly. siteRoot is culture-variant (VU-7), so every property on
+        // it is - and a culture-less read of a culture-variant property returns the INVARIANT value,
+        // which for these settings is always empty, however carefully an editor fills the tab in.
+        // That is not hypothetical: it is why the live sensor fields were null on every install.
+        //
+        // The default language is the one to name: it is what an editor editing the tab in the
+        // backoffice writes. An editor who changes the setting while viewing another language
+        // changes that language's copy, which this read will not see - the same trap the dictionary
+        // endpoint's read has, and the reason both name the same constant.
+        string baseUrl = siteRoot?.GetValue<string>("heatDataApiHost", DictionaryCulture) ?? string.Empty;
 
         // The live value as the fallback, so an install whose settings predate this still talks to
         // the same API the live site does rather than to a relative URL that cannot resolve.
-        string contextSite = siteRoot?.GetValue<string>("heatDataApiContextSite") ?? "varmelast_dk";
+        string contextSite = siteRoot?.GetValue<string>("heatDataApiContextSite", DictionaryCulture) ?? "varmelast_dk";
         if (string.IsNullOrWhiteSpace(contextSite))
         {
             contextSite = "varmelast_dk";
