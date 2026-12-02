@@ -349,14 +349,52 @@ public class HeatDataController : ControllerBase
     // for them. A cleared property in the backoffice then also renders the way the live site does
     // instead of handing the app a null to concatenate.
     private static string Text(IContent node, string alias) =>
-        node.GetValue<string>(alias) ?? string.Empty;
+        Markup(node.GetValue<string>(alias) ?? string.Empty);
 
     // The culture-aware read, for the dictionary - the one culture-variant heat-data collection.
     // The argument order is (alias, culture), which is the order Umbraco's own IContent extension
     // takes, and the reason a null culture throws for a variant property rather than reading a
     // default.
     private static string Text(IContent node, string alias, string culture) =>
-        node.GetValue<string>(alias, culture) ?? string.Empty;
+        Markup(node.GetValue<string>(alias, culture) ?? string.Empty);
+
+    // Rich text, unwrapped from the Rich Text Editor's own JSON envelope.
+    //
+    // Umbraco's rich text editor is Tiptap-based, and it stores a value it has SAVED as
+    // {"markup": "<p>...</p>", "blocks": {...}, "expose": [...]} - while a value written by code (a
+    // seed, an import) stays the plain HTML until an editor opens that node and saves it. So the
+    // same property can hold either form, and both have to read as markup: without this, an
+    // editor's first save turns the app's info panel into escaped JSON, which is exactly what
+    // happened to the two map objects that had been edited.
+    //
+    // Plain text passes through untouched, which is what the other 20-odd fields are: the envelope
+    // starts with '{', and an HTML string starts with '<'.
+    private static string Markup(string stored)
+    {
+        string trimmed = stored.TrimStart();
+        if (!trimmed.StartsWith("{", StringComparison.Ordinal))
+        {
+            return stored;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(trimmed);
+            if (document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("markup", out JsonElement markup)
+                && markup.ValueKind == JsonValueKind.String)
+            {
+                return markup.GetString() ?? stored;
+            }
+        }
+        catch (JsonException)
+        {
+            // Not the envelope - a plain value that happens to start with '{'. Emitted as-is rather
+            // than dropped: a string the reader cannot interpret is still better than an empty panel.
+        }
+
+        return stored;
+    }
 
     // The link a map object carries, as the app reads it: three fields by name, read
     // unconditionally. map-plant.component.html evaluates plant.link.text for EVERY pin, including
