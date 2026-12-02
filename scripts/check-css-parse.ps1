@@ -9,8 +9,8 @@
 # Usage:   powershell -File scripts\check-css-parse.ps1 -Path wwwroot\css\themes\varmelast.css
 # Exit:    0 when clean, 1 when a problem is found, so it can run in CI or as a pre-commit step.
 #
-# PowerShell rather than the Python twin, because the repo has no Python tooling and this machine's
-# "python" is the Microsoft Store stub. The logic is the same and needs no packages.
+# PowerShell, because the repo has no Python tooling and this machine's "python" is the Microsoft
+# Store stub. A Python twin that needed pip's tinycss2 was deleted: nothing here can run it.
 
 param([Parameter(Mandatory = $true)][string[]]$Path)
 
