@@ -156,15 +156,15 @@ public class HeatDataController : ControllerBase
         {
             objects.Add(new Dictionary<string, object?>(StringComparer.Ordinal)
             {
-                ["key"] = plant.GetValue<string>("key"),
-                ["title"] = plant.GetValue<string>("title"),
-                ["text"] = plant.GetValue<string>("text"),
-                ["link"] = plant.GetValue<object>("link"),
-                ["posX"] = plant.GetValue<string>("posX"),
-                ["posY"] = plant.GetValue<string>("posY"),
-                ["backgroundColor"] = plant.GetValue<string>("backgroundColor"),
-                ["borderColor"] = plant.GetValue<string>("borderColor"),
-                ["type"] = plant.GetValue<string>("type"),
+                ["key"] = Text(plant, "key"),
+                ["title"] = Text(plant, "title"),
+                ["text"] = Text(plant, "text"),
+                ["link"] = MapLink(plant.GetValue<string>("link")),
+                ["posX"] = Text(plant, "posX"),
+                ["posY"] = Text(plant, "posY"),
+                ["backgroundColor"] = Text(plant, "backgroundColor"),
+                ["borderColor"] = Text(plant, "borderColor"),
+                ["type"] = Text(plant, "type"),
                 ["showOnGraph"] = plant.GetValue<bool>("showOnGraph"),
                 ["showOnGraphLegend"] = plant.GetValue<bool>("showOnGraphLegend"),
             });
@@ -202,6 +202,76 @@ public class HeatDataController : ControllerBase
     }
 
     // ---- plumbing -------------------------------------------------------------
+
+    // Every text field the app reads, as a string rather than a null. Umbraco stores an empty textbox
+    // value as null, and the live API emits an empty string for exactly those fields (borderColor
+    // and type on 31 of 31 entries, text on the 10 objects with no panel) - so the endpoint emits ""
+    // for them. A cleared property in the backoffice then also renders the way the live site does
+    // instead of handing the app a null to concatenate.
+    private static string Text(IContent node, string alias) =>
+        node.GetValue<string>(alias) ?? string.Empty;
+
+    // The link a map object carries, as the app reads it: three fields by name, read
+    // unconditionally. map-plant.component.html evaluates plant.link.text for EVERY pin, including
+    // the ones with no link, so an absent link has to be an object with three empty strings rather
+    // than null - link.src is evaluated next to it.
+    //
+    // The Multi URL Picker stores a JSON array of link objects; it is read back as that JSON rather
+    // than through a .NET type, because the property editor hands the stored string back verbatim
+    // and converting it is the reader's job. The three fields are matched case-insensitively, which
+    // is not padding: the seed writes the backoffice's own camelCase shape, and any node seeded
+    // before that stores PascalCase, so both have to read identically - a link the endpoint cannot
+    // read is a link the map silently does not render.
+    private static Dictionary<string, object?> MapLink(string? stored)
+    {
+        var link = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["src"] = string.Empty,
+            ["target"] = string.Empty,
+            ["text"] = string.Empty,
+        };
+
+        if (string.IsNullOrWhiteSpace(stored))
+        {
+            return link;
+        }
+
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(stored);
+            if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() == 0)
+            {
+                return link;
+            }
+
+            // First-wins: the app renders one link in the panel, so a second entry would be a second
+            // opinion about the same sentence.
+            JsonElement first = document.RootElement[0];
+            link["src"] = JsonText(first, "url");
+            link["target"] = JsonText(first, "target");
+            link["text"] = JsonText(first, "name");
+        }
+        catch (JsonException)
+        {
+            // A stored link that is not valid JSON renders as no link rather than a 500 on a page
+            // that draws 31 pins: one bad property must not take the whole map down.
+        }
+
+        return link;
+    }
+
+    private static string JsonText(JsonElement element, string name)
+    {
+        foreach (JsonProperty property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind == JsonValueKind.String)
+            {
+                return property.Value.GetString() ?? string.Empty;
+            }
+        }
+
+        return string.Empty;
+    }
 
     // The heat-data settings container, if an editor has created one. Not an error when absent: the
     // endpoints are correct with empty collections, and a site that has not set the container up

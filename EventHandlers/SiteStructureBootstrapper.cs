@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
+using System.Text.Json;
 using Umbraco.Cms.Core;
 using Umbraco.Cms.Core.Events;
 using Umbraco.Cms.Core.Models;
@@ -61,6 +62,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // this type is for is the container VU-61 and VU-62 hang their map objects and value mappings
     // off, so it has to exist and be allowed under siteRoot before those stories land.
     private const string HeatDataSettingsAlias = "varmelastHeatDataSettings";
+
+    // The heat map's objects (VU-61): one node per plant, heat pump, tank or biogas site drawn on
+    // the heat map, as a child of the heat data settings container above.
+    private const string HeatDataPlantAlias = "varmelastHeatDataPlant";
 
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
     // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
@@ -227,6 +232,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // a type that cannot be placed is a type nothing can hang from.
         await EnsureHeatDataSettingsTypeAsync(userKey);
 
+        // The map object type (VU-61), beside the container it is allowed under: a type that cannot
+        // be placed is a type the plants cannot be created as.
+        await EnsureHeatDataPlantTypeAsync(userKey);
+
         // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
         // notFoundPage as a child, and homePage is created in this same method.
         int? notFoundTemplateId = await EnsureNotFoundPageTypeAsync(userKey);
@@ -274,6 +283,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         // Content nodes last - they reference the types/templates created above.
         await EnsureSiteContentNodesAsync(homeTemplateId, notFoundTemplateId, userKey);
+
+        // The heat map's 31 objects (VU-61), under the heat data settings container. Same reason as
+        // the nodes above, plus one of its own: the container sits under siteRoot, so a call before
+        // EnsureSiteContentNodesAsync would find no parent to hang the plants from.
+        await EnsureHeatDataPlantsAsync(userKey);
 
         _logger.LogInformation(
             "SiteStructure: homePage, {HomeTemplate} template, both component folders, 4 component pickers and {Components} component type(s) ensured.",
@@ -1043,6 +1057,200 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         // Allowed under siteRoot only - this is a site-wide settings container, not something that
         // belongs on an arbitrary page.
         await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataSettingsAlias, SiteRootAlias, userKey);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Heat data map objects (VU-61)
+    // ---------------------------------------------------------------------------------------------
+
+    // The type a single map object is: a plant, heat pump, tank or biogas site drawn on the heat
+    // map, as a child of the heat data settings container. Every field the app reads is a property
+    // of it, so an editor can move a pin, rewrite its info panel or change its link without a
+    // redeploy - which is the whole point of moving these off the upstream API.
+    //
+    // Deliberately NOT culture-variant. A plant's key, position, colour and link are the same in
+    // Danish and English on the live site: they are map geometry, not content. An invariant node
+    // also means SetValue without a culture argument is correct, which is the one way to write a
+    // property here that cannot take the whole application start down (see EnsureNavigationValues).
+    private async Task EnsureHeatDataPlantTypeAsync(Guid userKey)
+    {
+        IContentType? existing = _contentTypeService.Get(HeatDataPlantAlias);
+        if (existing is not null)
+        {
+            return;
+        }
+
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+        IDataType? link = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Multi URL Picker", "Umbraco.MultiUrlPicker");
+        IDataType? trueFalse = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Truefalse", "Umbraco.TrueFalse");
+
+        if (textstring is null || richText is null || link is null || trueFalse is null)
+        {
+            _logger.LogWarning("Could not resolve every data type the heat map's objects need - skipping {Alias}.", HeatDataPlantAlias);
+            return;
+        }
+
+        var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
+
+        // key is what the app matches a pin on, so it is mandatory: the seeded nodes and the
+        // endpoint both emit it verbatim, and a re-typed one is a pin the app cannot find.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "key") { Name = "Key", Mandatory = true });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "title") { Name = "Title" });
+
+        // The info panel's text. Rich text because the source is rich HTML and the endpoint emits it
+        // unchanged - the app hands it straight to innerHTML.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, richText, "text") { Name = "Text" });
+
+        // The panel's link, all three members of it: href, label and target. A Multi URL Picker
+        // rather than a URL box because the app reads the label and the target as well as the href.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, link, "link") { Name = "Link" });
+
+        // Strings, not numbers: the live API emits "1070" and the app coerces with +, so a number
+        // property would re-format an editor's value and buy nothing.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "posX") { Name = "Position X" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "posY") { Name = "Position Y" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "backgroundColor") { Name = "Background colour" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "borderColor") { Name = "Border colour" });
+
+        // "small" for the 21 markers that render as pins instead of circles, empty for the other 10.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, textstring, "type") { Name = "Type" });
+
+        // False on every map object, but the endpoint has to emit the fields, so they exist for an
+        // editor to turn one on later.
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "showOnGraph") { Name = "Show on graph" });
+        propertyGroup.PropertyTypes!.Add(
+            new PropertyType(_shortStringHelper, trueFalse, "showOnGraphLegend") { Name = "Show on graph legend" });
+
+        IContentType? created = await ContentTypeEnsure.CreateContentTypeAsync(
+            _contentTypeService,
+            _logger,
+            new ContentType(_shortStringHelper, -1)
+            {
+                Alias = HeatDataPlantAlias,
+                Name = "Heat Data Plant (Varmelast)",
+                Icon = "icon-flag",
+                AllowedAsRoot = false,
+                PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
+            },
+            userKey);
+
+        if (created is not null)
+        {
+            _logger.LogInformation("Created the {Alias} content type.", HeatDataPlantAlias);
+        }
+
+        // Allowed under the settings container only, exactly as the container is allowed under
+        // siteRoot: this is settings data, not something that belongs on an arbitrary page.
+        await EnsureChildTypeAllowedAsync(_contentTypeService, _logger, null, HeatDataPlantAlias, HeatDataSettingsAlias, userKey);
+    }
+
+    // The container node the plants hang from, then the 31 plants themselves.
+    //
+    // The NODE is created here rather than by VU-60: that story made the container type and nothing
+    // had yet to hang from it, and a container type with no node is a container nothing can be
+    // placed in. It is looked up by type under siteRoot, so a site whose editor already made one
+    // keeps it.
+    private async Task EnsureHeatDataPlantsAsync(Guid userKey)
+    {
+        IContentType? settingsType = _contentTypeService.Get(HeatDataSettingsAlias);
+        IContentType? plantType = _contentTypeService.Get(HeatDataPlantAlias);
+        if (settingsType is null || plantType is null)
+        {
+            return;
+        }
+
+        IContent? siteRoot = _contentService.GetRootContent().FirstOrDefault();
+        if (siteRoot is null)
+        {
+            _logger.LogWarning("No siteRoot node to hang the heat data settings from - skipping the heat map's objects.");
+            return;
+        }
+
+        // Both lookups go through GetPagedOfType filtered by parent, which is the same call
+        // HeatDataController reads the very same nodes with, so the guard and the endpoint agree on
+        // what already exists. (The bootstrapper's GetChildren helper was tried here first and
+        // re-seeded on every boot: whatever it returns, it is not the set the endpoint reads, and a
+        // guard that checks a different set than the writer writes is worse than no guard at all.)
+        IContent? settings = _contentService.GetPagedOfType(settingsType.Id, 0, 10, out _, null!, null)
+            .FirstOrDefault(c => c.ParentId == siteRoot.Id && !c.Trashed);
+
+        if (settings is null)
+        {
+            IContent created = _contentService.Create("Heat Data Settings", siteRoot.Id, HeatDataSettingsAlias);
+            _contentService.Save(created);
+            await ContentTypeEnsure.PublishAsync(created, _contentPublishingService, _logger);
+            settings = created;
+            _logger.LogInformation("Created the heat data settings container under siteRoot.");
+        }
+
+        List<IContent> plants = _contentService.GetPagedOfType(plantType.Id, 0, 500, out _, null!, null)
+            .Where(c => c.ParentId == settings.Id && !c.Trashed)
+            .ToList();
+
+        // Keyed on key, not on name: key is the field the app matches on and the one a move in the
+        // backoffice leaves alone, while the name is free to change. A second run therefore finds
+        // every object already there and writes nothing - which is the whole of AC2: no 32nd object,
+        // and no change to an existing one.
+        int seeded = 0;
+
+        foreach (HeatDataPlant plant in HeatDataPlantSeed.Plants)
+        {
+            if (plants.Any(c => string.Equals(c.GetValue<string>("key"), plant.Key, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            IContent node = _contentService.Create(plant.Title, settings.Id, HeatDataPlantAlias);
+
+            node.SetValue("key", plant.Key);
+            node.SetValue("title", plant.Title);
+            node.SetValue("text", plant.Text);
+
+            // Stored in the Multi URL Picker's own editor shape: a JSON array of {url, name, target}, camelCase
+            // because that is what the backoffice's property editor saves. Writing that shape - rather
+            // than serialising Umbraco's Link model, which emits PascalCase as plain System.Text.Json
+            // does - is what makes a seeded link and an editor-picked one the same data.
+            if (plant.Link is not null)
+            {
+                node.SetValue(
+                    "link",
+                    JsonSerializer.Serialize(new[] { new { url = plant.Link.Src, name = plant.Link.Text, target = plant.Link.Target } }));
+            }
+
+            node.SetValue("posX", plant.PosX);
+            node.SetValue("posY", plant.PosY);
+            node.SetValue("backgroundColor", plant.BackgroundColor);
+            node.SetValue("borderColor", plant.BorderColor);
+            node.SetValue("type", plant.Type);
+            node.SetValue("showOnGraph", plant.ShowOnGraph);
+            node.SetValue("showOnGraphLegend", plant.ShowOnGraphLegend);
+
+            _contentService.Save(node);
+            await ContentTypeEnsure.PublishAsync(node, _contentPublishingService, _logger);
+
+            plants.Add(node);
+            seeded++;
+        }
+
+        if (seeded > 0)
+        {
+            _logger.LogInformation("Seeded {Seeded} heat map object(s) under the heat data settings container.", seeded);
+        }
     }
 
     // ---------------------------------------------------------------------------------------------
