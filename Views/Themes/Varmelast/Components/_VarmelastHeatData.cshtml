@@ -51,12 +51,23 @@
 @* The bundle, in the live page's own order and with its own hash-stamped filenames.
 
    Angular's differential loading picks ONE of each pair at runtime (runtime-es2015 or runtime-es5,
-   then the matching polyfills and main), so both members of each pair are referenced and the
-   browser loads only one - that is why the live page names both, and why omitting the es5 fallbacks
-   would break older browsers rather than save a request.
+   then the matching polyfills and main). The attribute pair is what does the picking: a
+   module-capable browser ignores nomodule scripts, and a legacy browser ignores type="module"
+   scripts. Both members of each pair must therefore be referenced, and exactly ONE of them is
+   downloaded and run.
 
-   Scripts are deferred: they run after the document is parsed, which is what lets them find the
-   mount element above. The stylesheet is a plain head-order link.
+   The es2015 trio carries type="module"; the es5 trio carries nomodule (and keeps defer, because a
+   nomodule classic script is not deferred by default and these must still run after the mount
+   element above is parsed; defer is omitted from the module trio only because a module script is
+   deferred by definition). The live page carries this pair of attributes verbatim.
+
+   This view shipped them all as plain defer scripts, so the browser downloaded AND RAN all six -
+   which is what a Lighthouse 0.34 performance score was measuring. It cost 1.8 MB of extra JS
+   (both main bundles), 1.1 s of pointless main-thread work, and it booted the app twice, so every
+   endpoint the app calls was fetched twice per page load.
+
+   Omitting the es5 fallbacks entirely would save the requests but break older browsers, which is
+   why the live page names both.
 
    The filenames are content-hashed by the Angular build. That means a rebuilt bundle produces new
    names and this view has to be updated with them - a shortcut, and the reason it is one is that a
@@ -67,9 +78,9 @@
    below. Upgrading to a deploy-time manifest is only worth it once this app is rebuilt regularly. *@
 <link rel="stylesheet" type="text/css" href="~/assets/varmelast-heat-data-ui/styles.b2613e403a917fcc3769.css"/>
 
-<script src="~/assets/varmelast-heat-data-ui/runtime-es2015.6461d53165d41cb592b4.js" defer></script>
-<script src="~/assets/varmelast-heat-data-ui/runtime-es5.6461d53165d41cb592b4.js" defer></script>
-<script src="~/assets/varmelast-heat-data-ui/polyfills-es5.177e85a9724683782539.js" defer></script>
-<script src="~/assets/varmelast-heat-data-ui/polyfills-es2015.f332a089ad1600448873.js" defer></script>
-<script src="~/assets/varmelast-heat-data-ui/main-es2015.5d9c59d508fda33d6f10.js" defer></script>
-<script src="~/assets/varmelast-heat-data-ui/main-es5.5d9c59d508fda33d6f10.js" defer></script>
+<script src="~/assets/varmelast-heat-data-ui/runtime-es2015.6461d53165d41cb592b4.js" type="module"></script>
+<script src="~/assets/varmelast-heat-data-ui/runtime-es5.6461d53165d41cb592b4.js" nomodule defer></script>
+<script src="~/assets/varmelast-heat-data-ui/polyfills-es5.177e85a9724683782539.js" nomodule defer></script>
+<script src="~/assets/varmelast-heat-data-ui/polyfills-es2015.f332a089ad1600448873.js" type="module"></script>
+<script src="~/assets/varmelast-heat-data-ui/main-es2015.5d9c59d508fda33d6f10.js" type="module"></script>
+<script src="~/assets/varmelast-heat-data-ui/main-es5.5d9c59d508fda33d6f10.js" nomodule defer></script>
