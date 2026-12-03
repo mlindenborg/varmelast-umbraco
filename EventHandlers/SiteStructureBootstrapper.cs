@@ -83,9 +83,10 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     private const string HeatDataPlantTitleAlias = "varmelastHeatDataPlantTitle";
 
     // The site's custom 404 page (VU-3). notFoundPage sits under homePage like any nested page;
-    // NotFoundPageContentFinder is what routes an unmatched URL to it at request time.
+    // NotFoundPageContentFinder is what routes an unmatched URL to it at request time. It has no
+    // template constant of its own since VU-3: it renders through ArticleTemplateAlias, because the
+    // live 404 is an article page.
     private const string NotFoundPageAlias = "notFoundPage";
-    private const string NotFoundTemplateAlias = "notFoundPageVarmelast";
 
     // A section page (VU-51): a node that organises a section in the tree and redirects to its first
     // child. It carries no content of its own - /lastfordeling on the live site 301s to
@@ -145,7 +146,11 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
     // Every page-like type that needs meta data. siteRoot is deliberately absent: it only redirects
     // (Views/siteRoot.cshtml) and is never indexed, so a Meta Data tab on it would be dead weight an
     // editor could fill in and never see rendered.
-    private static readonly string[] PageLikeAliases = { "homePage", "varmelastArticlePage" };
+    //
+    // notFoundPage is here since VU-3 made it an article-shaped page carrying editor content, which
+    // is exactly what a Meta Data tab is for. It stays noindex,follow regardless, through
+    // PublishedContentExtensions.NoIndexAliases.
+    private static readonly string[] PageLikeAliases = { "homePage", "varmelastArticlePage", "notFoundPage" };
 
     // The Meta Robots dropdown contents. "Inherit" first because it is the default value a fresh
     // property gets, and PublishedContentExtensions.EffectiveMetaRobots is what resolves it by
@@ -314,6 +319,12 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
 
         // Content nodes last - they reference the types/templates created above.
         await EnsureSiteContentNodesAsync(homeTemplateId, notFoundTemplateId, userKey);
+
+        // Last of the 404's four parts (VU-3), and after the nodes for one reason: the seed above
+        // must be able to read a value an editor wrote into the 404's old plain-text field on the
+        // one boot where the type and the node are healed together, and a field already removed from
+        // its type is unreadable on its node.
+        await RemoveLegacyNotFoundBodyTextAsync(userKey);
 
         // The heat map's 31 objects (VU-61), under the heat data settings container. Same reason as
         // the nodes above, plus one of its own: the container sits under siteRoot, so a call before
@@ -2412,7 +2423,6 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         return created;
     }
 
-
     // Adds the figure icon properties to an existing key-figures type. Idempotent: EnsureContentTypePropertyAsync
     // returns early for a property that is already there, so this is a no-op on every boot after the first
     // and only does work on an install that predates the icons.
@@ -2434,8 +2444,6 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                 "keyFigures", $"figure{i}Icon", $"Figure {i} Icon (svg)", mediaPicker, userKey);
         }
     }
-
-
 
     // ---------------------------------------------------------------------------------------------
     // Meta data (VU-2)
@@ -2532,7 +2540,6 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             }
         }
     }
-
 
     private async Task EnsureMetaDataTabsAsync(Guid userKey)
     {
@@ -3607,30 +3614,31 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         }
     }
 
+    // The custom 404 page (VU-3). Runs after homePage exists: it needs the parent type to allow
+    // notFoundPage as a child, and homePage is created in this same method. It also runs AFTER
+    // EnsureArticlePageTypeAsync, because it reuses that type's template and its two pickers.
+    //
+    // VU-3 first shipped half-built: the finder, the type and the node landed, but the template was
+    // a bare document (Layout = null) with two properties - a Textstring heading and a plain-text
+    // bodyText that could not hold a link. The live site's 404
+    // (https://www.varmelast.dk/lastfordeling/hvad-er-lastfordelingadasdf) is NOT a special page
+    // shape: it renders through the ARTICLE page's own template - the same breadcrumb row, the same
+    // large-3 / large-6 / large-3 grid, the same section navigation and Print/Email share links, and
+    // a rich-text body holding a mailto link and a link home.
+    //
+    // So the 404 carries the article's content shape and renders through
+    // Views/Themes/Varmelast/articlePageVarmelast.cshtml. No template of its own, no duplicated
+    // markup, and every later improvement to the article page reaches the 404 for free.
+    //
+    // The type keeps its own alias because NotFoundPageContentFinder, CultureVariantAliases and the
+    // noindex fallback all key on "notFoundPage" - here it means "this node is the 404", not "this
+    // is a different kind of page".
     private async Task<int?> EnsureNotFoundPageTypeAsync(Guid userKey)
     {
         IContentType? notFoundType = _contentTypeService.Get(NotFoundPageAlias);
+
         if (notFoundType is null)
         {
-            IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
-                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
-            IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
-                _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
-
-            if (textstring is null || textarea is null)
-            {
-                _logger.LogWarning("Could not resolve Textstring/Textarea data types - skipping notFoundPage.");
-                return null;
-            }
-
-            // Only what an editor needs to fill in the 404's message - shape/position is design and
-            // comes later (doc section 1).
-            var propertyGroup = new PropertyGroup(isPublishing: false) { Name = "Content", Alias = "content" };
-            propertyGroup.PropertyTypes!.Add(
-                new PropertyType(_shortStringHelper, textstring, "heading") { Name = "Heading", Mandatory = true });
-            propertyGroup.PropertyTypes!.Add(
-                new PropertyType(_shortStringHelper, textarea, "bodyText") { Name = "Body Text" });
-
             notFoundType = await ContentTypeEnsure.CreateContentTypeAsync(
                 _contentTypeService,
                 _logger,
@@ -3640,7 +3648,6 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
                     Name = "404 Page",
                     Icon = "icon-alert",
                     AllowedAsRoot = false,
-                    PropertyGroups = new PropertyGroupCollection(new[] { propertyGroup }),
                 },
                 userKey);
 
@@ -3652,10 +3659,16 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
             _logger.LogInformation("Created the notFoundPage content type.");
         }
 
+        await EnsureNotFoundPropertiesAsync(userKey);
+
+        // The article page's template, allowed here rather than one of our own - see the method's
+        // comment. EnsureTemplateAsync finds the one EnsureArticlePageTypeAsync already created and
+        // adds it to this type's allowed list, so it never makes a second template. On a fresh
+        // install the 404 therefore has exactly the template it should: the article's.
         int? notFoundTemplateId = _environment.ThemeExists(ThemeFolder)
             ? await ContentTypeEnsure.EnsureTemplateAsync(
                 _contentTypeService, _templateService, _logger, notFoundType,
-                $"404 Page ({ThemeFolder})", NotFoundTemplateAlias, userKey)
+                $"Article Page ({ThemeFolder})", ArticleTemplateAlias, userKey)
             : null;
 
         // A 404 lives under the home page, so homePage must allow it - without this the node cannot
@@ -3669,58 +3682,241 @@ public class SiteStructureBootstrapper : INotificationAsyncHandler<UmbracoApplic
         return notFoundTemplateId;
     }
 
+    // What this repo's own seed wrote into the 404 before VU-3 finished its theming. A field still
+    // holding one of these has never been touched by a human, so this story replaces it with the
+    // live site's copy. Anything else is an editor's and is left alone.
+    private const string LegacyNotFoundHeading = "Page not found";
+    private const string LegacyNotFoundBody = "Sorry, the page you were looking for could not be found.";
+    private const string LegacyNotFoundNodeName = "404 Page";
+
+    // The live site's 404 copy, taken from its article__body and title on
+    // https://www.varmelast.dk/lastfordeling/hvad-er-lastfordelingadasdf. Emitted verbatim into the
+    // article body: the entities are the live page's own, and re-encoding them would change bytes
+    // an editor diffs against the reference.
+    //
+    // The node name matters too, and not only in the tree: _VarmelastLayout builds the <title> and
+    // og:title from Model.Name, so the live site's "Varmelast - 404" comes from its node being named
+    // "404" rather than "404 Page".
+    private const string LiveNotFoundNodeName = "404";
+    private const string LiveNotFoundHeading = "404";
+    private const string LiveNotFoundIntro = "Siden blev ikke fundet";
+    private const string LiveNotFoundBody =
+        """"
+        <p>Du kan sende en mail om dit problem til vagt@varmelast.dk eller v&aelig;lge at g&aring; til forsiden: <a href="/">Klik her</a>&nbsp;<br />
+        <br />
+        Med venlig hilsen&nbsp;<br />
+        Varmelast</p>
+        <p>&nbsp;</p>
+        """";
+
+    // The 404's content fields: exactly the article page's, so an editor can put the same content in
+    // a 404 as in any article - a heading, an intro, a rich-text body, a header image, and
+    // components in the main and sidebar regions.
+    //
+    // They land in the type's existing "content" group rather than a new "article" one, so an
+    // editor opens the 404 and sees one Content tab holding all five - and so adding a field never
+    // has to move "heading" out of the group it already sits in.
+    private async Task EnsureNotFoundPropertiesAsync(Guid userKey)
+    {
+        IDataType? textstring = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textstring", "Umbraco.TextBox");
+        IDataType? textarea = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Textarea", "Umbraco.TextArea");
+        IDataType? richText = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Rich Text Editor", "Umbraco.RichText");
+
+        // Same shipped picker as the article page's creation path; see the shortcut note there.
+        IDataType? mediaPicker = await ContentTypeEnsure.ResolveDataTypeAsync(
+            _dataTypeService, _propertyEditors, _configurationEditorJsonSerializer, "Media Picker", "Umbraco.MediaPicker3");
+
+        // The article page's OWN two pickers, and the group alias it puts them in: a component an
+        // editor can place in an article's sidebar can be placed in the 404's, rather than the 404
+        // needing pickers of its own that would register the same components a second time.
+        IDataType? articleMainPicker = await _dataTypeService.GetAsync(ArticleMainPickerName);
+        IDataType? articleSidebarPicker = await _dataTypeService.GetAsync(ArticleSidebarPickerName);
+
+        (string Alias, string Name, IDataType? Type)[] properties =
+        {
+            ("heading", "Heading", textstring),
+            ("intro", "Intro", textarea),
+            ("body", "Body", richText),
+            ("headerImage", "Header Image", mediaPicker),
+        };
+
+        // Re-resolved inside each call: the helper saves the type each time, so a copy held from
+        // the previous iteration predates that save.
+        foreach ((string alias, string name, IDataType? type) in properties)
+        {
+            IContentType? fresh = _contentTypeService.Get(NotFoundPageAlias);
+            if (fresh is null)
+            {
+                return;
+            }
+
+            await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+                _contentTypeService, _shortStringHelper, _logger, fresh,
+                "content", alias, name, type, userKey,
+                groupName: "Content", createGroupIfMissing: true);
+        }
+
+        IContentType? withContent = _contentTypeService.Get(NotFoundPageAlias);
+        if (withContent is null)
+        {
+            return;
+        }
+
+        await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+            _contentTypeService, _shortStringHelper, _logger, withContent,
+            "components", "mainComponents", "Main Components", articleMainPicker, userKey,
+            groupName: "Components", createGroupIfMissing: true);
+
+        await ContentTypeEnsure.EnsureContentTypePropertyAsync(
+            _contentTypeService, _shortStringHelper, _logger, withContent,
+            "components", "sidebarComponents", "Sidebar Components", articleSidebarPicker, userKey,
+            groupName: "Components", createGroupIfMissing: true);
+    }
+
+    // Takes the 404's old plain-text bodyText field off the type, now that the article-shaped
+    // rich-text body replaces it. Runs AFTER the nodes on purpose: SeedAndPublishAsync has to be
+    // able to read whatever an editor wrote into bodyText on the one boot where the type and the
+    // node are healed together, and a property removed from its type is unreadable on its node.
+    //
+    // Idempotent: once the field is gone this is a no-op.
+    private async Task RemoveLegacyNotFoundBodyTextAsync(Guid userKey)
+    {
+        IContentType? notFoundType = _contentTypeService.Get(NotFoundPageAlias);
+        if (notFoundType is null || notFoundType.PropertyTypes.All(p => p.Alias != "bodyText"))
+        {
+            return;
+        }
+
+        notFoundType.RemovePropertyType("bodyText");
+        Attempt<ContentTypeOperationStatus> attempt = await _contentTypeService.UpdateAsync(notFoundType, userKey);
+        if (!attempt.Success)
+        {
+            _logger.LogWarning("Failed to remove bodyText from {Alias}: {Status}", NotFoundPageAlias, attempt.Result);
+            return;
+        }
+
+        _logger.LogInformation("Removed the 404's plain-text bodyText field, replaced by the rich-text body.");
+    }
+
     // The 404 content node itself, under the home page. Created by code so a fresh clone has the
-    // page; an editor then edits heading/bodyText in the backoffice like any other node.
-    //
-    // Not routed through EnsureNamedChildAsync: that helper creates-then-publishes, and "heading"
-    // is mandatory, so an empty node fails the publish with ContentInvalid. The default copy is
-    // written BEFORE the first publish instead - so a fresh install ships a valid, published 404.
-    //
-    // Re-publishes an existing-but-unpublished node too: an earlier boot seeded the node without
-    // its copy, the publish failed, and the node then sat invisible to NotFoundPageContentFinder
-    // (the published cache only holds published content) with no code path left to fix it.
+    // page; an editor then edits heading, intro, body and the two component regions in the
+    // backoffice like any other node.
     private async Task EnsureNotFoundPageNodeAsync(IContent homePage, int? notFoundTemplateId)
     {
         List<IContent> children = GetChildren(homePage);
 
         if (children.FirstOrDefault(c => c.ContentType.Alias.Equals(NotFoundPageAlias, StringComparison.OrdinalIgnoreCase)) is { } existing)
         {
-            if (!existing.Published)
-            {
-                await SeedAndPublishAsync(existing);
-            }
-
+            // Heal, not only re-publish: a node the earlier version created carries that version's
+            // copy and is stamped with its bare template, and both are wrong now.
+            await SeedAndPublishAsync(existing, notFoundTemplateId);
             return;
         }
 
-        IContent node = _contentService.Create("404 Page", homePage, NotFoundPageAlias);
+        IContent node = _contentService.Create(LiveNotFoundNodeName, homePage, NotFoundPageAlias);
         if (notFoundTemplateId.HasValue)
         {
             node.TemplateId = notFoundTemplateId;
         }
 
         children.Add(node);
-        await SeedAndPublishAsync(node);
+        await SeedAndPublishAsync(node, notFoundTemplateId);
     }
 
-    // Writes the default copy only where the editor left it blank (an editor's real text is never
-    // overwritten), then publishes.
-    private async Task SeedAndPublishAsync(IContent node)
+    // Brings one 404 node up to VU-3: the live site's copy where a field is empty or still holds
+    // this code's own older literal, the article template where the node is still stamped with the
+    // bare one, and a value carried out of the old plain-text bodyText where an editor wrote one.
+    //
+    // An existing-but-unpublished node is re-published too: an earlier boot can save a node and
+    // have the publish fail, which leaves it invisible to NotFoundPageContentFinder (the published
+    // cache only holds published content) with no code path left to fix it.
+    private async Task SeedAndPublishAsync(IContent node, int? notFoundTemplateId)
     {
         IContent fresh = _contentService.GetById(node.Id) ?? node;
+        bool changed = false;
 
-        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("heading")))
+        // da, explicitly. notFoundPage is in CultureVariantAliases, so every property on it is
+        // culture-variant and a SetValue without a culture throws "Variation <null,<null> is not
+        // supported by the property type" - the same trap the heat data dictionary's seed documents.
+        // The live site serves Danish, and an English 404 message is a separate content task.
+        const string culture = "da";
+
+        // bodyText is about to come off the type (RemoveLegacyNotFoundBodyTextAsync runs after the
+        // nodes). Its one value from the earlier version is LegacyNotFoundBody, which the live copy
+        // replaces; anything else was written by a human and moves across instead of being dropped.
+        // HTML-encoded because it is plain text going into a rich-text field.
+        string? legacyBody = fresh.GetValue<string>("bodyText", culture);
+        if (!string.IsNullOrWhiteSpace(legacyBody) && legacyBody != LegacyNotFoundBody)
         {
-            fresh.SetValue("heading", "Page not found");
+            fresh.SetValue("body", "<p>" + System.Net.WebUtility.HtmlEncode(legacyBody) + "</p>", culture);
+            changed = true;
         }
 
-        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("bodyText")))
+        string? heading = fresh.GetValue<string>("heading", culture);
+        if (string.IsNullOrWhiteSpace(heading) || heading == LegacyNotFoundHeading)
         {
-            fresh.SetValue("bodyText", "Sorry, the page you were looking for could not be found.");
+            fresh.SetValue("heading", LiveNotFoundHeading, culture);
+            changed = true;
         }
 
-        _contentService.Save(fresh);
-        await ContentTypeEnsure.PublishAsync(fresh, _contentPublishingService, _logger);
+        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("intro", culture)))
+        {
+            fresh.SetValue("intro", LiveNotFoundIntro, culture);
+            changed = true;
+        }
+
+        if (string.IsNullOrWhiteSpace(fresh.GetValue<string>("body", culture)))
+        {
+            fresh.SetValue("body", LiveNotFoundBody, culture);
+            changed = true;
+        }
+
+        // The node's name. A culture-variant node's display name is a culture name too, and Umbraco
+        // sanitises the invariant one away - without this the save fails with "Cannot save content
+        // with an empty name", the one error message in this project that says nothing about
+        // cultures. It is only ever set when the culture's name is missing, or still reads as the
+        // legacy literal, so an editor's rename of the node survives every later boot.
+        string? cultureName = fresh.GetCultureName(culture);
+        if (string.IsNullOrWhiteSpace(cultureName) || cultureName == LegacyNotFoundNodeName)
+        {
+            fresh.SetCultureName(LiveNotFoundNodeName, culture);
+            changed = true;
+        }
+
+        if (notFoundTemplateId.HasValue && fresh.TemplateId != notFoundTemplateId)
+        {
+            fresh.TemplateId = notFoundTemplateId;
+            changed = true;
+        }
+
+        // Nothing to write and already published: the steady state, so every later boot is a no-op
+        // here rather than a re-publish that churns the node's timestamp.
+        if (!changed && fresh.Published)
+        {
+            return;
+        }
+
+        if (changed)
+        {
+            _contentService.Save(fresh);
+        }
+
+        // Published per culture, not with the invariant default: a culture-variant node published
+        // with "*" publishes zero cultures and still reports Success, which would leave a 404 that
+        // only exists as a draft and is invisible to NotFoundPageContentFinder.
+        var cultures = new List<CulturePublishScheduleModel> { new() { Culture = culture } };
+        Attempt<ContentPublishingResult, ContentPublishingOperationStatus> publishAttempt =
+            await _contentPublishingService.PublishAsync(fresh.Key, cultures, Constants.Security.SuperUserKey);
+
+        if (!publishAttempt.Success)
+        {
+            _logger.LogWarning("Failed to publish the notFoundPage content node {Key}: {Status}", fresh.Key, publishAttempt.Status);
+            return;
+        }
+
         _logger.LogInformation("Published the notFoundPage content node {Key}.", fresh.Key);
     }
 

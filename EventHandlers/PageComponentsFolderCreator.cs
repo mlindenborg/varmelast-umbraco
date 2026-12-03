@@ -23,6 +23,9 @@ public class PageComponentsFolderCreator : INotificationHandler<ContentPublished
     {
         "homePage",
         "varmelastArticlePage",
+        // Since VU-3 made the 404 an article-shaped page carrying editor content, it gets the same
+        // Components folder and "Inherit" stamp as the page type it borrows its shape from.
+        "notFoundPage",
     };
 
     private const string ComponentsFolderAlias = "pageComponentsFolder";
