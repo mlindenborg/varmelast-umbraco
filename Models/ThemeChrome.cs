@@ -66,15 +66,16 @@ public static class ThemeChrome
     public static string DocumentTitle(string siteName, string pageName) => $"{siteName} - {pageName}";
 
     /// <summary>
-    /// The class the live page puts on <body>, derived from the page's content-type alias. The live
-    /// article page carries "varmelast-article-page"; the home page's own class is not added until
-    /// its page is done, because guessing it from the markup alone is exactly the kind of thing the
-    /// parity check then has to argue about.
+    /// The class the live page puts on <body>, derived from the page's content-type alias.
+    /// The live article page carries "varmelast-article-page", and since VU-3 made the 404 render
+    /// through the article page's own template the live 404 carries the same class - which is the
+    /// point: the 404 is not a different page shape.
     /// </summary>
     public static string? BodyClass(string? contentTypeAlias) =>
         contentTypeAlias switch
         {
             "varmelastArticlePage" => "varmelast-article-page",
+            "notFoundPage" => "varmelast-article-page",
             _ => null,
         };
 
