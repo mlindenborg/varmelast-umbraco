@@ -478,6 +478,10 @@ umbraco-package-schema.json
 /umbraco/Data/*.sqlite.db-shm
 /umbraco/Data/*.sqlite.db-wal
 
+# SQL Server database backups. A full production backup is multi-gigabyte, and a .bak dropped in
+# the repo root is untracked but not ignored, so a `git add -A` would commit all of it.
+*.bak
+
 # Log files
 /umbraco/Logs/
 
