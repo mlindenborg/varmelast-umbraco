@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Umbraco.Cms.Core.Models;
 using Umbraco.Cms.Core.Models.PublishedContent;
 using Umbraco.Cms.Core.Services;
@@ -40,17 +41,20 @@ public class HeatDataController : ControllerBase
     private readonly HeatDataUpstream _upstream;
     private readonly IContentService _contentService;
     private readonly IContentTypeService _contentTypeService;
+    private readonly IConfiguration _configuration;
     private readonly ILogger<HeatDataController> _logger;
 
     public HeatDataController(
         HeatDataUpstream upstream,
         IContentService contentService,
         IContentTypeService contentTypeService,
+        IConfiguration configuration,
         ILogger<HeatDataController> logger)
     {
         _upstream = upstream;
         _contentService = contentService;
         _contentTypeService = contentTypeService;
+        _configuration = configuration;
         _logger = logger;
     }
 
@@ -525,8 +529,16 @@ public class HeatDataController : ControllerBase
             .Where(c => !c.Trashed)
             .ToList();
 
-    // The upstream base URL and context-site key. Both live on siteRoot's Site Settings tab, where
-    // VU-59 put them because the component reads the same two values - one setting, one place.
+    // The upstream base URL and context-site key. The base URL is CONFIG first, then content: which
+    // upstream to call is an environment fact (local dev runs the API on this machine, production
+    // calls the live site), and an environment fact that lives only in shared content has to be
+    // edited in the backoffice on every machine and then shipped to production by accident.
+    //
+    // An empty base URL is not a harmless empty: the upstream is called with it as a relative URL,
+    // which cannot resolve, so every heat-data endpoint degrades rather than failing loudly. Hence
+    // the config-wins, content-falls-back shape rather than the other way round.
+    //
+    // The context-site key stays content-only - it is genuinely editorial, not environmental.
     private (string BaseUrl, string ContextSite) GetSettings()
     {
         IContent? siteRoot = _contentService.GetRootContent()
@@ -541,10 +553,10 @@ public class HeatDataController : ControllerBase
         // backoffice writes. An editor who changes the setting while viewing another language
         // changes that language's copy, which this read will not see - the same trap the dictionary
         // endpoint's read has, and the reason both name the same constant.
-        string baseUrl = siteRoot?.GetValue<string>("heatDataApiHost", DictionaryCulture) ?? string.Empty;
+        string fromConfig = _configuration["HeatData:ApiHost"] ?? string.Empty;
+        string fromContent = siteRoot?.GetValue<string>("heatDataApiHost", DictionaryCulture) ?? string.Empty;
+        string baseUrl = !string.IsNullOrWhiteSpace(fromConfig) ? fromConfig : fromContent;
 
-        // The live value as the fallback, so an install whose settings predate this still talks to
-        // the same API the live site does rather than to a relative URL that cannot resolve.
         string contextSite = siteRoot?.GetValue<string>("heatDataApiContextSite", DictionaryCulture) ?? "varmelast_dk";
         if (string.IsNullOrWhiteSpace(contextSite))
         {
