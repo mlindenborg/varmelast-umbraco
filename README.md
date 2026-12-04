@@ -7,19 +7,38 @@ Clean local Umbraco CMS installation.
 - Umbraco CMS: `18.3.2`
 - Target framework: `.NET 10.0`
 - Package management: Central Package Management
-- Development database: **SQL Server** (Docker container) — migrated from SQLite (VU-10)
+- Development database: **SQL Server 2022 Express** — a local named instance (VU-66), with the
+  Docker container as the fallback. SQLite was retired in VU-10.
 
 ## Run
 
+The database first. Two options, both SQL Server 2022 Express:
+
+**Local instance — the default, VU-66.** Install once (one UAC click, ~15 minutes), then never
+think about it again:
+
 ```powershell
-docker run -d --name varmelast-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<pwd> -e MSSQL_PID=Express -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
-dotnet run --project .\Varmelast.Umbraco.csproj --launch-profile "Umbraco.Web.UI"
+scripts\install-sql-express.ps1
 ```
 
-The container must be running first — without it the app cannot reach its database.
-`14330` is used rather than `1433` because `1433` is already taken by
-`umbraco-tenants-mssql`, the shared database server belonging to the `umbraco-easygo` project.
-Do not take that port.
+That installs the `SQLEXPRESS` named instance on TCP **14333** with SQL authentication, and is
+idempotent — running it again on an installed instance is a no-op. The sa password it sets is the
+one already in the git-ignored `appsettings.Local.json`.
+
+**Docker container — the fallback:**
+
+```powershell
+docker run -d --name varmelast-sql -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<pwd> -e MSSQL_PID=Express -p 127.0.0.1:14330:1433 mcr.microsoft.com/mssql/server:2022-latest
+```
+
+Both use a port other than `1433`, because `1433` is already taken by `umbraco-tenants-mssql`, the
+shared database server belonging to the `umbraco-easygo` project. Do not take that port.
+
+Then:
+
+```powershell
+dotnet run --project .\Varmelast.Umbraco.csproj --launch-profile "Umbraco.Web.UI"
+```
 
 Default local URLs:
 
@@ -87,14 +106,20 @@ The SQL Server connection string and the unattended install credentials live in 
 appsettings.Local.json
 ```
 
+To point the app at a different database, change only its `umbracoDbDSN` there:
+
+- local Express instance (VU-66): `Server=localhost\SQLEXPRESS,14333`
+- Docker container: `Server=127.0.0.1,14330`
+
 Change these before using this setup anywhere other than local development.
 
 ## Notes
 
 - SQLite is fully removed — no `Umbraco.Cms.Persistence.Sqlite` reference, no SQLite connection
   strings, no `|DataDirectory|` paths.
-- The database lives entirely in the Docker volume. `reset_umbraco.ps1` deletes it for a fresh
-  install.
+- The Docker database lives entirely in the container's volume. On the local Express instance the
+  database lives inside the SQL Server instance itself, so removing it means dropping the database
+  in SQL Server rather than resetting a Docker volume.
 - Logs are generated under `umbraco/Logs/` and are ignored by Git.
 - Umbraco auto-writes dead 6-line stubs at `Views/{templateAlias}.cshtml` whenever a template is
   created. Sweep them per scaffolding doc section 14 - the themed counterpart always wins.
