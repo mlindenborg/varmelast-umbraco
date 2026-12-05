@@ -40,6 +40,18 @@ Then:
 dotnet run --project .\Varmelast.Umbraco.csproj --launch-profile "Umbraco.Web.UI"
 ```
 
+The heat-data endpoints proxy to a second service, the heat-data API in
+`..\pintle-varmelast-heat-data`. It is not started for you:
+
+```powershell
+scripts\start-heat-data-api.ps1
+```
+
+That needs the .NET Core 3.1 runtime (the API targets netcoreapp3.0 and cannot run on the .NET 10
+SDK alone) and points itself at the local database through its own
+`appsettings.Development.json`. Without it the site serves heat-data from production instead, which
+is the default below.
+
 Default local URLs:
 
 - Frontend: `https://localhost:44332/`
@@ -111,7 +123,10 @@ To point the app at a different database, change only its `umbracoDbDSN` there:
 - local Express instance (VU-66): `Server=localhost\SQLEXPRESS,14333`
 - Docker container: `Server=127.0.0.1,14330`
 
-Change these before using this setup anywhere other than local development.
+It also carries `HeatData:ApiHost`, which decides which heat-data API the site calls. A local value
+(`https://localhost:5001`) overrides the siteRoot Site Settings tab's `heatDataApiHost`, so local
+development does not have to edit shared content and then accidentally ship that edit. Change these
+before using this setup anywhere other than local development.
 
 ## Notes
 
